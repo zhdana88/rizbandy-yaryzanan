@@ -150,6 +150,119 @@ export async function drawLineupToCanvas(
 
   const textColorA = kitA.text === 'text-white' ? '#ffffff' : '#0f172a';
   const textColorB = kitB.text === 'text-white' ? '#ffffff' : '#0f172a';
+  const benchH = 146;
+
+  const drawSubstitutesBench = (team: 'A' | 'B', benchY: number) => {
+    const lineup = team === 'A' ? matchState.teamA : matchState.teamB;
+    const kit = team === 'A' ? kitA : kitB;
+    const textColor = team === 'A' ? textColorA : textColorB;
+    const benchX = 36;
+    const benchW = width - 72;
+    const isTeamA = team === 'A';
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(benchX, benchY, benchW, benchH);
+    ctx.strokeStyle = kit.darkHex || (isTeamA ? '#ca8a04' : '#2563eb');
+    ctx.lineWidth = 2;
+    ctx.strokeRect(benchX, benchY, benchW, benchH);
+
+    ctx.fillStyle = kit.hex;
+    ctx.fillRect(benchX, benchY, benchW, 36);
+    drawJerseyVector(
+      ctx,
+      isTeamA ? benchX + benchW - 32 : benchX + 10,
+      benchY + 4,
+      22,
+      26,
+      '#ffffff',
+      '#0f172a',
+      '#0f172a',
+      team
+    );
+
+    ctx.fillStyle = kit.text === 'text-white' ? '#ffffff' : '#0f172a';
+    ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(
+      `یاریزانانی یەدەگ: ${lineup.name} (${kit.label})`,
+      benchX + benchW - (isTeamA ? 38 : 14),
+      benchY + 18
+    );
+
+    lineup.substituteIds.forEach((id, idx) => {
+      const subPlayer = id ? playerMap.get(id) : null;
+      const subCardX = benchX + benchW - 14 - 162 - idx * 172;
+      const subCardY = benchY + 48;
+
+      ctx.fillStyle = isTeamA ? '#fefce8' : '#f0f9ff';
+      ctx.fillRect(subCardX, subCardY, 162, 84);
+      ctx.strokeStyle = kit.hex;
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(subCardX, subCardY, 162, 84);
+
+      if (!subPlayer) {
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '12px system-ui, -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`یەدەگ ${idx + 1} (بەتاڵ)`, subCardX + 81, subCardY + 42);
+        return;
+      }
+
+      const subAvatarRadius = 20;
+      const subAvatarX = subCardX + 130;
+      const subAvatarY = subCardY + 30;
+
+      drawJerseyVector(
+        ctx,
+        subAvatarX - 16,
+        subCardY + 40,
+        32,
+        34,
+        kit.hex,
+        kit.darkHex,
+        textColor,
+        (idx + 7).toString()
+      );
+
+      ctx.fillStyle = kit.hex;
+      ctx.beginPath();
+      ctx.arc(subAvatarX, subAvatarY, subAvatarRadius + 2, 0, Math.PI * 2);
+      ctx.fill();
+
+      const avatar = loadedAvatars.get(subPlayer.id);
+      if (avatar) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(subAvatarX, subAvatarY, subAvatarRadius, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.drawImage(avatar, subAvatarX - subAvatarRadius, subAvatarY - subAvatarRadius, subAvatarRadius * 2, subAvatarRadius * 2);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(subAvatarX, subAvatarY, subAvatarRadius, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = isTeamA ? '#fde047' : '#93c5fd';
+        ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(subPlayer.name.slice(0, 1), subAvatarX, subAvatarY);
+      }
+
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = isTeamA ? '#854d0e' : '#1d4ed8';
+      ctx.font = 'bold 13px system-ui, -apple-system, sans-serif';
+      ctx.fillText(subPlayer.name, subCardX + 102, subCardY + 24, 92);
+
+      ctx.fillStyle = isTeamA ? '#b45309' : '#0284c7';
+      ctx.font = 'bold 11px system-ui, -apple-system, sans-serif';
+      ctx.fillText(`WPI: ${subPlayer.fairScore}`, subCardX + 102, subCardY + 46, 92);
+    });
+  };
 
   // 1. Overall Background (Clean modern sport aesthetic)
   ctx.fillStyle = '#f8fafc';
@@ -289,6 +402,11 @@ export async function drawLineupToCanvas(
   ctx.fillText(`⚡ ${kitB.emoji} ${percentB}%  بەرامبەر  ${percentA}% ${kitA.emoji} • هاوسەنگی: ${balanceResult.balanceIndex}%`, width / 2, balanceBarY + 60);
 
   currentY += balanceBarH + 16;
+
+  if (matchState.subCount > 0) {
+    drawSubstitutesBench('B', currentY);
+    currentY += benchH + 18;
+  }
 
   // 4. The Football Pitch
   const pitchX = 36;
@@ -521,181 +639,10 @@ export async function drawLineupToCanvas(
 
   currentY += pitchH + 18;
 
-  // 6. Substitutes / Bench Section (یەدەگ)
-  const benchBoxW = (width - 72 - 18) / 2;
-  const benchH = 146;
-
-  // Team B Bench (Left side)
-  const benchBX = 36;
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(benchBX, currentY, benchBoxW, benchH);
-  ctx.strokeStyle = kitB.darkHex || '#2563eb';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(benchBX, currentY, benchBoxW, benchH);
-
-  // Bench B Header with Jersey
-  ctx.fillStyle = kitB.hex;
-  ctx.fillRect(benchBX, currentY, benchBoxW, 36);
-  drawJerseyVector(ctx, benchBX + 10, currentY + 4, 22, 26, '#ffffff', '#0f172a', '#0f172a', 'B');
-
-  ctx.fillStyle = kitB.text === 'text-white' ? '#ffffff' : '#0f172a';
-  ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(`یاریزانانی یەدەگ: ${matchState.teamB.name} (${kitB.label})`, benchBX + benchBoxW - 14, currentY + 18);
-
-  // Team B Subs Cards
-  matchState.teamB.substituteIds.forEach((id, idx) => {
-    const subPlayer = id ? playerMap.get(id) : null;
-    const subCardX = benchBX + 14 + idx * 172;
-    const subCardY = currentY + 48;
-
-    ctx.fillStyle = '#f0f9ff';
-    ctx.fillRect(subCardX, subCardY, 162, 84);
-    ctx.strokeStyle = kitB.hex;
-    ctx.lineWidth = 1.8;
-    ctx.strokeRect(subCardX, subCardY, 162, 84);
-
-    if (subPlayer) {
-      const subAvatarRadius = 20;
-      const subAvatarX = subCardX + 130;
-      const subAvatarY = subCardY + 30;
-
-      // Draw Sub mini jersey & avatar
-      drawJerseyVector(ctx, subAvatarX - 16, subCardY + 40, 32, 34, kitB.hex, kitB.darkHex, textColorB, (idx + 7).toString());
-
-      // Sub Avatar Head
-      ctx.fillStyle = kitB.hex;
-      ctx.beginPath();
-      ctx.arc(subAvatarX, subAvatarY, subAvatarRadius + 2, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (loadedAvatars.has(subPlayer.id)) {
-        const img = loadedAvatars.get(subPlayer.id)!;
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(subAvatarX, subAvatarY, subAvatarRadius, 0, Math.PI * 2);
-        ctx.clip();
-        ctx.drawImage(img, subAvatarX - subAvatarRadius, subAvatarY - subAvatarRadius, subAvatarRadius * 2, subAvatarRadius * 2);
-        ctx.restore();
-      } else {
-        ctx.fillStyle = '#0f172a';
-        ctx.beginPath();
-        ctx.arc(subAvatarX, subAvatarY, subAvatarRadius, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = '#93c5fd';
-        ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(subPlayer.name.slice(0, 1), subAvatarX, subAvatarY);
-      }
-
-      // Name in Blue & WPI
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'top';
-      ctx.fillStyle = '#1d4ed8';
-      ctx.font = 'bold 13px system-ui, -apple-system, sans-serif';
-      ctx.fillText(subPlayer.name, subCardX + 102, subCardY + 24);
-
-      ctx.fillStyle = '#0284c7';
-      ctx.font = 'bold 11px system-ui, -apple-system, sans-serif';
-      ctx.fillText(`WPI: ${subPlayer.fairScore}`, subCardX + 102, subCardY + 46);
-    } else {
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '12px system-ui, -apple-system, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(`یەدەگ ${idx + 1} (بەتاڵ)`, subCardX + 81, subCardY + 42);
-    }
-  });
-
-  // Team A Bench (Right side)
-  const benchAX = width - 36 - benchBoxW;
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(benchAX, currentY, benchBoxW, benchH);
-  ctx.strokeStyle = kitA.darkHex || '#ca8a04';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(benchAX, currentY, benchBoxW, benchH);
-
-  // Bench A Header with Jersey
-  ctx.fillStyle = kitA.hex;
-  ctx.fillRect(benchAX, currentY, benchBoxW, 36);
-  drawJerseyVector(ctx, benchAX + benchBoxW - 30, currentY + 4, 22, 26, '#ffffff', '#0f172a', '#0f172a', 'A');
-
-  ctx.fillStyle = kitA.text === 'text-white' ? '#ffffff' : '#0f172a';
-  ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(`یاریزانانی یەدەگ: ${matchState.teamA.name} (${kitA.label})`, benchAX + benchBoxW - 38, currentY + 18);
-
-  // Team A Subs Cards
-  matchState.teamA.substituteIds.forEach((id, idx) => {
-    const subPlayer = id ? playerMap.get(id) : null;
-    const subCardX = benchAX + benchBoxW - 14 - 162 - idx * 172;
-    const subCardY = currentY + 48;
-
-    ctx.fillStyle = '#fefce8';
-    ctx.fillRect(subCardX, subCardY, 162, 84);
-    ctx.strokeStyle = kitA.hex;
-    ctx.lineWidth = 1.8;
-    ctx.strokeRect(subCardX, subCardY, 162, 84);
-
-    if (subPlayer) {
-      const subAvatarRadius = 20;
-      const subAvatarX = subCardX + 130;
-      const subAvatarY = subCardY + 30;
-
-      // Draw Sub mini jersey & avatar
-      drawJerseyVector(ctx, subAvatarX - 16, subCardY + 40, 32, 34, kitA.hex, kitA.darkHex, textColorA, (idx + 7).toString());
-
-      // Sub Avatar Head
-      ctx.fillStyle = kitA.hex;
-      ctx.beginPath();
-      ctx.arc(subAvatarX, subAvatarY, subAvatarRadius + 2, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (loadedAvatars.has(subPlayer.id)) {
-        const img = loadedAvatars.get(subPlayer.id)!;
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(subAvatarX, subAvatarY, subAvatarRadius, 0, Math.PI * 2);
-        ctx.clip();
-        ctx.drawImage(img, subAvatarX - subAvatarRadius, subAvatarY - subAvatarRadius, subAvatarRadius * 2, subAvatarRadius * 2);
-        ctx.restore();
-      } else {
-        ctx.fillStyle = '#0f172a';
-        ctx.beginPath();
-        ctx.arc(subAvatarX, subAvatarY, subAvatarRadius, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = '#fde047';
-        ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(subPlayer.name.slice(0, 1), subAvatarX, subAvatarY);
-      }
-
-      // Name in Gold/Yellow & WPI
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'top';
-      ctx.fillStyle = '#854d0e';
-      ctx.font = 'bold 13px system-ui, -apple-system, sans-serif';
-      ctx.fillText(subPlayer.name, subCardX + 102, subCardY + 24);
-
-      ctx.fillStyle = '#b45309';
-      ctx.font = 'bold 11px system-ui, -apple-system, sans-serif';
-      ctx.fillText(`WPI: ${subPlayer.fairScore}`, subCardX + 102, subCardY + 46);
-    } else {
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '12px system-ui, -apple-system, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(`یەدەگ ${idx + 1} (بەتاڵ)`, subCardX + 81, subCardY + 42);
-    }
-  });
-
-  currentY += benchH + 18;
+  if (matchState.subCount > 0) {
+    drawSubstitutesBench('A', currentY);
+    currentY += benchH + 18;
+  }
 
   // 7. Footer
   ctx.fillStyle = '#64748b';

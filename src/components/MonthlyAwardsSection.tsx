@@ -62,29 +62,60 @@ export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
 
     setIsExporting(true);
     setExportStatus('');
+    let failureStage: 'capture' | 'download' = 'capture';
     try {
-      const html2canvas = (await import('html2canvas')).default;
-      const canvas = await html2canvas(exportTarget, {
-        backgroundColor: null,
-        ignoreElements: (element) => element.getAttribute('data-html2canvas-ignore') === 'true',
-        scale: 3,
-        useCORS: true,
-      });
+      await document.fonts?.ready;
+      const {toPng} = await import('html-to-image');
+      const captureController = new AbortController();
+      const captureTimeout = window.setTimeout(() => captureController.abort(), 12000);
+      let imageDataUrl: string;
+      try {
+        imageDataUrl = await toPng(exportTarget, {
+          backgroundColor: '#020617',
+          cacheBust: true,
+          pixelRatio: 2,
+          imagePlaceholder: 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=',
+          filter: (element) => element.dataset.html2canvasIgnore !== 'true',
+          fetchRequestInit: {signal: captureController.signal},
+        });
+      } catch (captureError) {
+        console.warn('Primary POTM image capture failed; trying html2canvas fallback.', captureError);
+        const html2canvas = (await import('html2canvas')).default;
+        const canvas = await html2canvas(exportTarget, {
+          backgroundColor: '#020617',
+          allowTaint: false,
+          imageTimeout: 8000,
+          ignoreElements: (element) => element.getAttribute('data-html2canvas-ignore') === 'true',
+          scale: 2,
+          useCORS: true,
+        });
+        imageDataUrl = canvas.toDataURL('image/png');
+      } finally {
+        window.clearTimeout(captureTimeout);
+      }
+
+      if (!imageDataUrl.startsWith('data:image/png')) {
+        throw new Error('POTM image capture did not produce a PNG.');
+      }
+
       const safeMonthKey = selectedMonthKey.replace(/[^a-zA-Z0-9-]/g, '');
+      failureStage = 'download';
       const result = await exportCanvasImageMobile({
-        canvasOrDataUrl: canvas,
+        canvasOrDataUrl: imageDataUrl,
         fileName: `potm-awards-${safeMonthKey}.png`,
         title: `Monthly Awards / POTM - ${formatPotmMonthLabel(selectedMonthKey)}`,
         text: 'وێنەی خەڵاتی باشترین یاریزانی مانگانە',
         action: 'download',
       });
       if (!result.success) {
-        throw new Error('POTM image download failed.');
+        throw new Error(String(result.error || 'POTM image download failed.'));
       }
       setExportStatus('وێنەکە بە سەرکەوتوویی دابەزێنرا.');
     } catch (error) {
       console.error('Failed to export POTM awards image:', error);
-      setExportStatus('هەڵەیەک لە دروستکردنی یان دابەزاندنی وێنەکە ڕوویدا.');
+      setExportStatus(failureStage === 'capture'
+        ? 'نەتوانرا وێنەی خەڵاتەکان دروست بکرێت؛ تکایە دووبارە هەوڵ بدەوە.'
+        : 'وێنەکە دروست کرا، بەڵام داگرتن سەرکەوتوو نەبوو؛ تکایە دووبارە هەوڵ بدەوە.');
     } finally {
       setIsExporting(false);
     }
@@ -158,6 +189,7 @@ export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
                   <PlayerAvatar
                     name={championPlayer.name}
                     src={championPlayer.avatar}
+                    crossOrigin="anonymous"
                     size={64}
                     fallbackText={championPlayer.name.slice(0, 1)}
                     className="h-16 w-16 rounded-[14px] bg-slate-900 text-lg font-black text-amber-200"

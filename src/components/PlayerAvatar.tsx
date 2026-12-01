@@ -6,9 +6,10 @@ interface PlayerAvatarProps {
   size: number;
   className: string;
   fallbackText?: string;
+  crossOrigin?: HTMLImageElement['crossOrigin'];
 }
 
-export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({ name, src, size, className, fallbackText }) => {
+export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({ name, src, size, className, fallbackText, crossOrigin }) => {
   const imageSrc = src?.trim() || '';
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
 
@@ -21,6 +22,7 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({ name, src, size, cla
       {imageSrc && failedSrc !== imageSrc && (
         <img
           src={imageSrc}
+          crossOrigin={crossOrigin}
           alt=""
           width={size}
           height={size}
