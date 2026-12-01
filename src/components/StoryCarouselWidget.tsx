@@ -25,6 +25,7 @@ interface StoryCarouselWidgetProps {
 }
 
 const STORY_DURATION_MS = 5000; // 5 seconds per story
+const STORY_PROGRESS_INTERVAL_MS = 250;
 
 export const DEFAULT_STORY_WALLPAPERS = [
   'https://images.unsplash.com/photo-1508098682722-e99c43a406b2?w=1200&auto=format&fit=crop&q=85',
@@ -85,6 +86,8 @@ export const StoryCarouselWidget: React.FC<StoryCarouselWidgetProps> = ({
   onOpenStoryModal,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const widgetRef = useRef<HTMLDivElement>(null);
+  const progressRef = useRef(0);
   
   // Filter out invalid/empty strings or fallback to rich default wallpapers
   const validStories = stories && stories.length > 0 
@@ -96,46 +99,71 @@ export const StoryCarouselWidget: React.FC<StoryCarouselWidgetProps> = ({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [progress, setProgress] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+  const [isInView, setIsInView] = useState(true);
+  const [isDocumentVisible, setIsDocumentVisible] = useState(() => !document.hidden);
   const [isUploading, setIsUploading] = useState(false);
   const [feedbackToast, setFeedbackToast] = useState<{ text: string; type: 'success' | 'delete' } | null>(null);
+
+  useEffect(() => {
+    const node = widgetRef.current;
+    if (!node || !('IntersectionObserver' in window)) return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => setIsInView(entry.isIntersecting),
+      { rootMargin: '100px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const handleVisibilityChange = () => setIsDocumentVisible(!document.hidden);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, []);
 
   // Keep index within bounds if stories array changes
   useEffect(() => {
     if (currentIndex >= displayStories.length) {
       setCurrentIndex(Math.max(0, displayStories.length - 1));
+      progressRef.current = 0;
       setProgress(0);
     }
   }, [displayStories.length, currentIndex]);
 
   // Story Timer Effect
   useEffect(() => {
-    if (isPaused || displayStories.length <= 1) return;
+    if (isPaused || !isInView || !isDocumentVisible || displayStories.length <= 1) return;
 
-    const intervalStep = 50; // ms
-    const stepIncrement = (intervalStep / STORY_DURATION_MS) * 100;
+    const stepIncrement = (STORY_PROGRESS_INTERVAL_MS / STORY_DURATION_MS) * 100;
 
     const timer = setInterval(() => {
-      setProgress((prev) => {
-        if (prev >= 100) {
-          setCurrentIndex((curr) => (curr + 1) % displayStories.length);
-          return 0;
-        }
-        return prev + stepIncrement;
-      });
-    }, intervalStep);
+      const nextProgress = progressRef.current + stepIncrement;
+      if (nextProgress >= 100) {
+        progressRef.current = 0;
+        setCurrentIndex((curr) => (curr + 1) % displayStories.length);
+        setProgress(0);
+        return;
+      }
+
+      progressRef.current = nextProgress;
+      setProgress(nextProgress);
+    }, STORY_PROGRESS_INTERVAL_MS);
 
     return () => clearInterval(timer);
-  }, [currentIndex, isPaused, displayStories.length]);
+  }, [currentIndex, displayStories.length, isDocumentVisible, isInView, isPaused]);
 
   const handleNext = (e?: React.MouseEvent) => {
     e?.stopPropagation();
     setCurrentIndex((curr) => (curr + 1) % displayStories.length);
+    progressRef.current = 0;
     setProgress(0);
   };
 
   const handlePrev = (e?: React.MouseEvent) => {
     e?.stopPropagation();
     setCurrentIndex((curr) => (curr - 1 + displayStories.length) % displayStories.length);
+    progressRef.current = 0;
     setProgress(0);
   };
 
@@ -156,6 +184,7 @@ export const StoryCarouselWidget: React.FC<StoryCarouselWidgetProps> = ({
 
       // Switch to newly added story
       setCurrentIndex(displayStories.length);
+      progressRef.current = 0;
       setProgress(0);
       setFeedbackToast({ text: 'وێنەی نوێ زیادکرا! ✨', type: 'success' });
       setTimeout(() => setFeedbackToast(null), 2500);
@@ -182,6 +211,7 @@ export const StoryCarouselWidget: React.FC<StoryCarouselWidgetProps> = ({
     } else {
       setCurrentIndex(0);
     }
+    progressRef.current = 0;
     setProgress(0);
     setFeedbackToast({ text: 'وێنەکە سڕایەوە 🗑️', type: 'delete' });
     setTimeout(() => setFeedbackToast(null), 2500);
@@ -190,7 +220,7 @@ export const StoryCarouselWidget: React.FC<StoryCarouselWidgetProps> = ({
   const currentImage = displayStories[currentIndex] || DEFAULT_STORY_WALLPAPERS[0];
 
   return (
-    <div className="flex flex-col items-start select-none relative w-full lg:w-[410px] xl:w-[450px] shrink-0">
+    <div ref={widgetRef} className="flex flex-col items-start select-none relative w-full lg:w-[410px] xl:w-[450px] shrink-0">
       
       {/* Top Title Label strictly matching reference screenshot */}
       <div className="flex items-center justify-between w-full pb-1.5 px-1 text-slate-300">
@@ -243,10 +273,16 @@ export const StoryCarouselWidget: React.FC<StoryCarouselWidgetProps> = ({
               key={currentImage} 
               src={currentImage} 
               alt={`Story ${currentIndex + 1}`} 
-              className="w-full h-full object-cover object-center transition-all duration-700 group-hover/story:scale-105"
+              className="w-full h-full object-cover object-center transition-transform duration-700 sm:group-hover/story:scale-105"
               referrerPolicy="no-referrer"
               onError={(e) => {
-                (e.currentTarget as HTMLImageElement).src = DEFAULT_STORY_WALLPAPERS[0];
+                const image = e.currentTarget;
+                if (image.dataset.fallbackApplied) {
+                  image.style.visibility = 'hidden';
+                  return;
+                }
+                image.dataset.fallbackApplied = 'true';
+                image.src = '/logo.jpg';
               }}
             />
 
@@ -297,12 +333,13 @@ export const StoryCarouselWidget: React.FC<StoryCarouselWidgetProps> = ({
                       onClick={(e) => {
                         e.stopPropagation();
                         setCurrentIndex(idx);
+                        progressRef.current = 0;
                         setProgress(0);
                       }}
                       className="h-1 flex-1 bg-white/40 rounded-full overflow-hidden cursor-pointer backdrop-blur-xs transition-all hover:h-1.5"
                     >
                       <div 
-                        className="h-full bg-emerald-400 transition-all duration-75"
+                        className="h-full bg-emerald-400 transition-[width] duration-200"
                         style={{ width: barWidth }}
                       />
                     </div>

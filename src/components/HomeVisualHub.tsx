@@ -1,4 +1,4 @@
-import React, { useRef, useMemo } from 'react';
+import React, { useRef, useMemo, useEffect, useState } from 'react';
 import { 
   Trophy, 
   Users, 
@@ -25,15 +25,19 @@ import {
   Maximize2,
   Calendar
 } from 'lucide-react';
-import { ComputedPlayerStats, RankingConfig, ThemeConfig } from '../types';
+import { ComputedPlayerStats, MatchRecord, ThemeConfig } from '../types';
 import { BallonDorTrophy } from './Trophies';
 import { StoryCarouselWidget } from './StoryCarouselWidget';
 import { getTodayLiveDetails } from '../utils/dateHelper';
+import { getPlayerMotmAwards, getRecentMotmWinner } from '../utils/motm';
+import { formatSlashDate } from '../utils/dateFormatter';
+import { PlayerAvatar } from './PlayerAvatar';
 
 interface HomeVisualHubProps {
   isAdmin: boolean;
   players: ComputedPlayerStats[];
-  config: RankingConfig;
+  matches: MatchRecord[];
+  mvpPlayer?: ComputedPlayerStats;
   themeConfig: ThemeConfig;
   activeTab: 'standings' | 'lineup' | 'finance';
   setActiveTab: (tab: 'standings' | 'lineup' | 'finance') => void;
@@ -53,10 +57,11 @@ interface HomeVisualHubProps {
   onUpdateStorySize?: (w: number, h: number, sizePreset?: 'small' | 'medium' | 'large' | 'xl' | 'custom') => void;
 }
 
-export const HomeVisualHub: React.FC<HomeVisualHubProps> = ({
+const HomeVisualHubComponent: React.FC<HomeVisualHubProps> = ({
   isAdmin,
   players,
-  config,
+  matches,
+  mvpPlayer,
   themeConfig,
   activeTab,
   setActiveTab,
@@ -75,21 +80,34 @@ export const HomeVisualHub: React.FC<HomeVisualHubProps> = ({
   onRemoveStory,
   onUpdateStorySize,
 }) => {
-  const topPlayer = players[0];
+  const topPlayer = mvpPlayer;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const todayDetails = useMemo(() => getTodayLiveDetails(), []);
+  const [spotlightNow, setSpotlightNow] = useState(Date.now());
+  const weeklyMotm = useMemo(
+    () => getRecentMotmWinner(matches, new Date(spotlightNow)),
+    [matches, spotlightNow],
+  );
+  const weeklyMotmPlayer = weeklyMotm
+    ? players.find((player) => player.id === weeklyMotm.winnerId)
+    : undefined;
+
+  useEffect(() => {
+    const intervalId = window.setInterval(() => setSpotlightNow(Date.now()), 60_000);
+    return () => window.clearInterval(intervalId);
+  }, []);
 
   return (
-    <section className="mb-7 space-y-4 select-none">
+    <section className="mb-7 min-w-0 space-y-4 select-none touch-pan-y-zoom">
       {/* 1. Main Hero Sports Hub Card with Neon Border Glow */}
-      <div className="relative rounded-[28px] p-[2.5px] bg-gradient-to-r from-emerald-400 via-teal-400 to-amber-400/90 shadow-[0_0_40px_rgba(16,185,129,0.28)] overflow-hidden transition-all duration-300">
+      <div className="relative rounded-[28px] p-[2.5px] bg-gradient-to-r from-emerald-400 via-teal-400 to-amber-400/90 shadow-[0_0_16px_rgba(16,185,129,0.18)] sm:shadow-[0_0_40px_rgba(16,185,129,0.28)] overflow-hidden transition-colors duration-300">
         
         {/* Main Inner Dark Hero Card */}
-        <div className="relative overflow-hidden rounded-[26px] bg-gradient-to-br from-slate-950 via-slate-900 to-emerald-950/90 text-white p-5 sm:p-7 backdrop-blur-2xl">
+        <div className="relative min-w-0 overflow-hidden rounded-[26px] bg-gradient-to-br from-slate-950 via-slate-900 to-emerald-950/90 text-white p-3.5 sm:p-7 backdrop-blur-2xl">
           
           {/* Ambient Decorative Lighting */}
-          <div className="absolute -top-24 -right-24 w-96 h-96 bg-emerald-500/20 rounded-full blur-3xl pointer-events-none" />
-          <div className="absolute -bottom-24 -left-24 w-96 h-96 bg-amber-500/15 rounded-full blur-3xl pointer-events-none" />
+          <div className="absolute -top-16 -right-16 w-64 h-64 sm:-top-24 sm:-right-24 sm:w-96 sm:h-96 bg-emerald-500/20 rounded-full blur-xl sm:blur-3xl pointer-events-none" />
+          <div className="absolute -bottom-16 -left-16 w-64 h-64 sm:-bottom-24 sm:-left-24 sm:w-96 sm:h-96 bg-amber-500/15 rounded-full blur-xl sm:blur-3xl pointer-events-none" />
           <div className="absolute inset-0 opacity-[0.05] pointer-events-none bg-[radial-gradient(#ffffff_1px,transparent_1px)] [background-size:20px_20px]" />
 
           <div className="relative z-10 flex flex-col lg:flex-row items-start justify-between gap-6 lg:gap-8">
@@ -112,13 +130,13 @@ export const HomeVisualHub: React.FC<HomeVisualHubProps> = ({
                   <span>پاشەکەوتی مسۆگەر</span>
                 </span>
 
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-400/15 text-amber-300 border border-amber-400/30 backdrop-blur-md shadow-sm">
+                <span className="inline-flex max-w-full items-center gap-1.5 whitespace-normal break-words px-3 py-1 rounded-full text-xs font-bold bg-amber-400/15 text-amber-300 border border-amber-400/30 backdrop-blur-md shadow-sm">
                   <Calendar className="w-3.5 h-3.5 text-amber-400" />
                   <span>ئەمڕۆ: {todayDetails.fullKurdish}</span>
                 </span>
               </div>
 
-              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white leading-tight drop-shadow-sm">
+              <h1 className="break-words text-2xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white leading-tight drop-shadow-sm">
                 {themeConfig.leagueTitle && themeConfig.leagueTitle !== 'ڕێزبەندی و پێکهاتەی یاریزانان' 
                   ? themeConfig.leagueTitle 
                   : 'ئەپی ڕیزبەندی یاریزان'}
@@ -162,7 +180,7 @@ export const HomeVisualHub: React.FC<HomeVisualHubProps> = ({
               {/* Top Leader Trophy Showcase Banner Strip strictly formatted */}
               {topPlayer && (
                 <div className="pt-2">
-                  <div className="inline-flex items-center gap-3.5 rounded-2xl bg-gradient-to-r from-slate-900/90 via-slate-900/70 to-emerald-950/40 backdrop-blur-xl border border-white/15 p-2.5 sm:p-3 shadow-xl transition-transform hover:scale-[1.02]">
+                  <div className="flex w-full max-w-fit flex-wrap items-center gap-2 sm:gap-3.5 rounded-2xl bg-gradient-to-r from-slate-900/90 via-slate-900/70 to-emerald-950/40 backdrop-blur-xl border border-white/15 p-2.5 sm:flex-nowrap sm:p-3 shadow-xl transition-transform hover:scale-[1.02]">
                     <div className="space-y-1 text-right">
                       <div className="flex items-center justify-end gap-1.5">
                         <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-400/20 text-amber-300 border border-amber-400/40 flex items-center gap-1 shadow-sm">
@@ -170,7 +188,7 @@ export const HomeVisualHub: React.FC<HomeVisualHubProps> = ({
                           <span>خاوەنی باڵۆن دۆر (Top 1)</span>
                         </span>
                       </div>
-                      <div className="text-xs sm:text-sm font-black text-white flex items-center gap-1.5">
+                      <div className="min-w-0 break-words text-xs sm:text-sm font-black text-white flex items-center gap-1.5 flex-wrap">
                         <span>{topPlayer.name}</span>
                         <span className="text-slate-400">•</span>
                         <span className="text-slate-300 font-mono">({topPlayer.wins}W • {topPlayer.totalMatches}M)</span>
@@ -200,6 +218,43 @@ export const HomeVisualHub: React.FC<HomeVisualHubProps> = ({
 
             {/* 2. Story & Photo Frame (Left Side in RTL, Horizontal Wide Frame with Glowing Border) */}
             <div className="flex flex-col items-start lg:items-end justify-start shrink-0 order-2 w-full lg:w-auto">
+              {weeklyMotm && weeklyMotmPlayer && (
+                <article className="mb-3 flex w-full max-w-[410px] items-center gap-3 overflow-hidden rounded-2xl border border-amber-400/40 bg-gradient-to-l from-amber-400/15 via-slate-950/95 to-slate-950 p-3 shadow-[0_0_26px_rgba(251,191,36,0.12)]">
+                  <div className="relative shrink-0 rounded-2xl bg-gradient-to-br from-amber-200 via-amber-500 to-yellow-800 p-0.5 shadow-[0_0_20px_rgba(251,191,36,0.3)]">
+                    <PlayerAvatar
+                      name={weeklyMotmPlayer.name}
+                      src={weeklyMotmPlayer.avatar}
+                      size={64}
+                      fallbackText={weeklyMotmPlayer.name.slice(0, 1)}
+                      className="h-16 w-16 rounded-[14px] bg-slate-900 text-lg font-black text-amber-200"
+                    />
+                    <span className="absolute -bottom-2 -left-2 flex h-7 w-7 items-center justify-center rounded-full border border-amber-300 bg-slate-950 text-amber-300 shadow-lg">
+                      <Trophy className="h-4 w-4" />
+                    </span>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-full border border-amber-300/40 bg-amber-300/10 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-200">
+                        Weekly MOTM • باشترین یاریزانی هەفتانە
+                      </span>
+                      <span className="inline-flex items-center gap-0.5 text-[9px] font-black text-amber-200">
+                        ★ {getPlayerMotmAwards(weeklyMotmPlayer.id, matches).length}
+                      </span>
+                      <span className="text-[9px] font-bold text-slate-400" dir="ltr">
+                        {formatSlashDate(weeklyMotm.match.date)}
+                      </span>
+                    </div>
+                    <div className="mt-1 truncate text-sm font-black text-white">{weeklyMotmPlayer.name}</div>
+                    <div className="truncate text-[10px] font-bold text-emerald-200">
+                      {weeklyMotm.match.teamAPlayerIds.includes(weeklyMotmPlayer.id)
+                        ? weeklyMotm.match.teamAName
+                        : weeklyMotm.match.teamBName}
+                      <span className="mx-1.5 text-slate-500">•</span>
+                      {weeklyMotm.match.scoreA} - {weeklyMotm.match.scoreB}
+                    </div>
+                  </div>
+                </article>
+              )}
               <StoryCarouselWidget
                 stories={themeConfig.stories && themeConfig.stories.length > 0 ? themeConfig.stories : (themeConfig.logoUrl && themeConfig.logoUrl !== '/logo.jpg' ? [themeConfig.logoUrl] : undefined)}
                 width={themeConfig.storyWidgetWidth || 410}
@@ -409,3 +464,5 @@ export const HomeVisualHub: React.FC<HomeVisualHubProps> = ({
     </section>
   );
 };
+
+export const HomeVisualHub = React.memo(HomeVisualHubComponent);

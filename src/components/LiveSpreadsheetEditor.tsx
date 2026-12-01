@@ -92,17 +92,17 @@ export const LiveSpreadsheetEditor: React.FC<LiveSpreadsheetEditorProps> = ({
   };
 
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 sm:p-6 shadow-2xl mb-8">
+    <div className="min-w-0 bg-slate-900 border border-slate-800 rounded-3xl p-3 sm:p-6 shadow-2xl mb-8">
       
       {/* Top Action Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800/80 mb-4">
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center">
             <FileSpreadsheet className="w-5 h-5" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="text-base font-extrabold text-white">
+              <h3 className="text-sm sm:text-base font-extrabold text-white">
                 دەستکاریکردنی ڕاستەوخۆ هاوشێوەی Google Sheets (Live Grid Editor)
               </h3>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
@@ -142,7 +142,7 @@ export const LiveSpreadsheetEditor: React.FC<LiveSpreadsheetEditorProps> = ({
               saveSuccess
                 ? 'bg-emerald-500 text-slate-950 shadow-emerald-500/20'
                 : hasChanges
-                ? 'bg-emerald-600 hover:bg-emerald-500 text-slate-950 shadow-emerald-600/30 animate-pulse'
+                ? 'bg-emerald-600 hover:bg-emerald-500 text-slate-950 shadow-emerald-600/30'
                 : 'bg-slate-800 text-slate-500 cursor-not-allowed'
             }`}
           >
@@ -162,14 +162,14 @@ export const LiveSpreadsheetEditor: React.FC<LiveSpreadsheetEditorProps> = ({
       </div>
 
       {/* Spreadsheet Table Container */}
-      <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-950/80">
-        <table className="w-full text-right text-xs">
+      <div className="overflow-x-auto overscroll-x-contain scroll-smooth touch-pan-x-y rounded-2xl border border-slate-800 bg-slate-950">
+        <table className="w-full min-w-max text-right text-xs border-separate border-spacing-0">
           
           {/* Header */}
-          <thead className="bg-slate-900/90 text-slate-300 text-[11px] font-bold uppercase tracking-wider border-b border-slate-800">
+          <thead className="bg-slate-900 text-slate-300 text-[11px] font-bold uppercase tracking-wider border-b border-slate-800">
             <tr>
-              <th className="py-2.5 px-3 text-center w-12">ڕیزبەندی</th>
-              <th className="py-2.5 px-3">ناوی یاریزان (Name)</th>
+              <th className="sticky right-0 z-30 py-2.5 px-3 text-center w-12 bg-slate-900">ڕیزبەندی</th>
+              <th className="sticky right-12 z-20 py-2.5 px-3 min-w-[180px] bg-slate-900">ناوی یاریزان (Name)</th>
               <th className="py-2.5 px-2 text-center w-28">پێگە (Position)</th>
               <th className="py-2.5 px-2 text-center w-24">دۆخ (Status)</th>
               <th className="py-2.5 px-2 text-center w-20 text-emerald-400">بردنەوە (W)</th>
@@ -196,17 +196,17 @@ export const LiveSpreadsheetEditor: React.FC<LiveSpreadsheetEditorProps> = ({
                   key={p.id}
                   className={`transition-colors ${
                     isTop1
-                      ? 'bg-amber-500/[0.08]'
+                      ? 'bg-amber-950 hover:bg-amber-900'
                       : isTop2
-                      ? 'bg-emerald-500/[0.06]'
+                      ? 'bg-emerald-950 hover:bg-emerald-900'
                       : isDanger
-                      ? 'bg-rose-500/[0.06]'
-                      : 'hover:bg-slate-900/50'
+                      ? 'bg-rose-950 hover:bg-rose-900'
+                      : 'bg-slate-950 hover:bg-slate-900'
                   }`}
                 >
                   
                   {/* Auto Rank Badge */}
-                  <td className="py-2 px-2 text-center">
+                  <td className="sticky right-0 z-30 w-12 min-w-12 py-2 px-2 text-center bg-inherit border-l border-slate-800">
                     <span
                       className={`inline-flex items-center justify-center w-6 h-6 rounded-lg text-xs font-black font-display ${
                         isTop1
@@ -223,7 +223,7 @@ export const LiveSpreadsheetEditor: React.FC<LiveSpreadsheetEditorProps> = ({
                   </td>
 
                   {/* Player Name Input */}
-                  <td className="py-2 px-3">
+                  <td className="sticky right-12 z-20 py-2 px-3 min-w-[180px] bg-inherit border-l border-slate-800">
                     <input
                       type="text"
                       value={p.name}
@@ -338,8 +338,8 @@ export const LiveSpreadsheetEditor: React.FC<LiveSpreadsheetEditorProps> = ({
       </div>
 
       {/* Helper Footer */}
-      <div className="flex items-center justify-between mt-3 text-[11px] text-slate-400">
-        <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 mt-3 text-[11px] text-slate-400">
+        <div className="flex min-w-0 items-center gap-1.5">
           <HelpCircle className="w-3.5 h-3.5 text-emerald-400" />
           <span>هاوکێشەی خاڵ: `(Wins * 3) + (Draws * 1)` • هاوکێشەی WPI: `(Points / (Matches * 3) * 100) + (Matches * 0.3)`</span>
         </div>

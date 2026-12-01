@@ -38,16 +38,49 @@ import { FORMATIONS_6V6, KIT_COLORS } from '../utils/formations6v6';
 import { evaluateMatchBalance, autoBalanceTeams } from '../utils/teamBalanceCalculator';
 import { ExportLineupImageModal } from './ExportLineupImageModal';
 import { getTodayISODate, formatLiveKurdishFullDate } from '../utils/dateHelper';
-import { saveLineupToStorage, LINEUP_STORAGE_KEY } from '../utils/persistentStorage';
+import { parseDate } from '../utils/dateFormatter';
+import {
+  isValidLineupMatchState,
+  LINEUP_STORAGE_EVENT,
+  loadFullAppState,
+  saveLineupToStorage,
+} from '../utils/persistentStorage';
 
 interface LineupBuilderProps {
   isAdmin: boolean;
   players: ComputedPlayerStats[];
   rawPlayers?: Player[];
   leagueTitle?: string;
-  onRecordMatch?: (match: Omit<MatchRecord, 'id'>) => void;
+  onRecordMatch?: (match: Omit<MatchRecord, 'id'>) => string | null;
   matchHistory?: MatchRecord[];
   onDeleteMatchHistory?: (matchId: string) => void;
+}
+
+function createDefaultLineup(players: ComputedPlayerStats[]): LineupMatchState {
+  const today = getTodayISODate();
+  const activePlayers = players.filter((player) => player.status !== 'injured');
+  const auto = autoBalanceTeams(activePlayers, 2);
+
+  return {
+    id: `lineup-${Date.now()}`,
+    title: 'یاریگای ٦ بەرامبەر ٦',
+    date: today,
+    subCount: 2,
+    teamA: {
+      name: 'تیمی زەرد 🟡',
+      color: 'yellow',
+      formation: '1-2-2-1',
+      starterIds: auto.startersA.length === 6 ? auto.startersA : [null, null, null, null, null, null],
+      substituteIds: auto.subsA.length === 2 ? auto.subsA : [null, null],
+    },
+    teamB: {
+      name: 'تیمی شین 🔵',
+      color: 'blue',
+      formation: '1-2-2-1',
+      starterIds: auto.startersB.length === 6 ? auto.startersB : [null, null, null, null, null, null],
+      substituteIds: auto.subsB.length === 2 ? auto.subsB : [null, null],
+    },
+  };
 }
 
 // Subcomponent for Football Jersey Vector
@@ -112,46 +145,16 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
   // 1. Lineup Match State with persistence
   const [matchState, setMatchState] = useState<LineupMatchState>(() => {
     const today = getTodayISODate();
-    const saved = localStorage.getItem(LINEUP_STORAGE_KEY);
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (parsed.teamA && parsed.teamB) {
-          // Always ensure the match date reflects today's real date unless explicitly kept
-          return {
-            ...parsed,
-            date: parsed.date && parsed.date.length === 10 && parsed.date >= today ? parsed.date : today,
-          };
-        }
-      } catch (e) {
-        console.error('Error loading lineup', e);
-      }
+    const saved = loadFullAppState().lineup;
+    if (isValidLineupMatchState(saved)) {
+      const savedDate = /^\d{4}-\d{2}-\d{2}$/.test(saved.date) &&
+        !Number.isNaN(parseDate(saved.date).getTime())
+        ? saved.date
+        : today;
+      return { ...saved, date: savedDate };
     }
 
-    // Default: Initial 6v6 setup with top available players
-    const activePlayers = players.filter((p) => p.status !== 'injured');
-    const auto = autoBalanceTeams(activePlayers, 2);
-
-    return {
-      id: `lineup-${Date.now()}`,
-      title: 'یاریگای ٦ بەرامبەر ٦',
-      date: today,
-      subCount: 2,
-      teamA: {
-        name: 'تیمی زەرد 🟡',
-        color: 'yellow',
-        formation: '1-2-2-1',
-        starterIds: auto.startersA.length === 6 ? auto.startersA : [null, null, null, null, null, null],
-        substituteIds: auto.subsA.length === 2 ? auto.subsA : [null, null],
-      },
-      teamB: {
-        name: 'تیمی شین 🔵',
-        color: 'blue',
-        formation: '1-2-2-1',
-        starterIds: auto.startersB.length === 6 ? auto.startersB : [null, null, null, null, null, null],
-        substituteIds: auto.subsB.length === 2 ? auto.subsB : [null, null],
-      },
-    };
+    return createDefaultLineup(players);
   });
 
   const updateMatchState = (nextState: React.SetStateAction<LineupMatchState>) => {
@@ -203,6 +206,24 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
   useEffect(() => {
     if (isAdmin) saveLineupToStorage(matchState);
   }, [isAdmin, matchState]);
+
+  useEffect(() => {
+    const handleLineupSaved = (event: Event) => {
+      const incoming = (event as CustomEvent<unknown>).detail;
+      if (incoming === null) {
+        setMatchState(createDefaultLineup(players));
+      } else if (isValidLineupMatchState(incoming)) {
+        setMatchState((current) =>
+          JSON.stringify(current) === JSON.stringify(incoming) ? current : incoming,
+        );
+      } else {
+        console.error('Ignoring invalid shared lineup state.');
+      }
+    };
+
+    window.addEventListener(LINEUP_STORAGE_EVENT, handleLineupSaved);
+    return () => window.removeEventListener(LINEUP_STORAGE_EVENT, handleLineupSaved);
+  }, [players]);
 
   const handleManualSave = () => {
     if (!isAdmin) return;
@@ -290,11 +311,8 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
       });
     } catch (_) {}
 
-    const generatedId = `lineup-match-${Date.now()}`;
-    setLastRecordedMatchId(generatedId);
-
-    onRecordMatch({
-      date: matchState.date || new Date().toISOString().split('T')[0],
+    const recordedMatchId = onRecordMatch({
+      date: matchState.date || getTodayISODate(),
       teamAName: matchState.teamA.name,
       teamBName: matchState.teamB.name,
       scoreA: finalScoreA,
@@ -303,6 +321,8 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
       teamBPlayerIds,
       notes: matchNotes || `تۆمارکرا لە پێکهاتەی ٦ بەرامبەر ٦ (${matchState.title || 'یاریگای ٦v٦'})`,
     });
+    if (!recordedMatchId) return;
+    setLastRecordedMatchId(recordedMatchId);
 
     const winnerName =
       selectedOutcome === 'A'
@@ -377,6 +397,17 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
     updateMatchState((prev) => {
       const teamKey = team === 'A' ? 'teamA' : 'teamB';
       const targetTeam = prev[teamKey];
+      const currentId = type === 'starter'
+        ? targetTeam.starterIds[index]
+        : targetTeam.substituteIds[index];
+      const assignedElsewhere = playerId !== null && playerId !== currentId && [
+        ...prev.teamA.starterIds,
+        ...prev.teamA.substituteIds,
+        ...prev.teamB.starterIds,
+        ...prev.teamB.substituteIds,
+      ].includes(playerId);
+      if (assignedElsewhere) return prev;
+
       let updated: LineupMatchState;
 
       if (type === 'starter') {
@@ -400,7 +431,6 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
           },
         };
       }
-      saveLineupToStorage(updated);
       return updated;
     });
 
@@ -454,7 +484,6 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
         srcList[swapSource.index] = targetList[index];
         targetList[index] = temp;
 
-        saveLineupToStorage(next);
         return next;
       });
 
@@ -473,18 +502,20 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
   const handleAutoBalance = () => {
     const available = players.filter((p) => p.status !== 'injured');
     const balanced = autoBalanceTeams(available, matchState.subCount);
+    const fillSlots = (ids: string[], count: number) =>
+      [...ids.slice(0, count), ...Array(Math.max(0, count - ids.length)).fill(null)];
 
     updateMatchState((prev) => ({
       ...prev,
       teamA: {
         ...prev.teamA,
-        starterIds: balanced.startersA,
-        substituteIds: balanced.subsA,
+        starterIds: fillSlots(balanced.startersA, 6),
+        substituteIds: fillSlots(balanced.subsA, prev.subCount),
       },
       teamB: {
         ...prev.teamB,
-        starterIds: balanced.startersB,
-        substituteIds: balanced.subsB,
+        starterIds: fillSlots(balanced.startersB, 6),
+        substituteIds: fillSlots(balanced.subsB, prev.subCount),
       },
     }));
   };
@@ -2012,11 +2043,16 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
                   return (
                     <div
                       key={player.id}
-                      onClick={() => handleAssignPlayer(player.id)}
-                      className={`flex items-center justify-between p-2.5 rounded-2xl border cursor-pointer transition ${
+                      onClick={() => {
+                        if (!isAssigned || isCurrentlyInThisSlot) handleAssignPlayer(player.id);
+                      }}
+                      aria-disabled={isAssigned && !isCurrentlyInThisSlot}
+                      className={`flex items-center justify-between p-2.5 rounded-2xl border transition ${
                         isCurrentlyInThisSlot
-                          ? 'bg-emerald-50 border-emerald-300 text-emerald-950 font-black'
-                          : 'bg-white hover:bg-slate-50 border-slate-200'
+                          ? 'bg-emerald-50 border-emerald-300 text-emerald-950 font-black cursor-pointer'
+                          : isAssigned
+                          ? 'bg-slate-100 border-slate-200 opacity-50 cursor-not-allowed'
+                          : 'bg-white hover:bg-slate-50 border-slate-200 cursor-pointer'
                       }`}
                     >
                       <div className="flex items-center gap-3">
@@ -2046,6 +2082,9 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
                         </span>
                         {isCurrentlyInThisSlot && (
                           <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                        )}
+                        {isAssigned && !isCurrentlyInThisSlot && (
+                          <span className="text-[10px] font-bold text-slate-500">لە شوێنی ترە</span>
                         )}
                       </div>
                     </div>

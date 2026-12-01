@@ -15,6 +15,7 @@ import {
 import { ComputedPlayerStats, RankingConfig, ThemeConfig } from '../types';
 import { drawLeaderboardToCanvas } from '../utils/leaderboardCanvasDrawer';
 import { exportCanvasImageMobile, dataURLToBlob } from '../utils/mobileExportHelper';
+import { getTodayISODate } from '../utils/dateHelper';
 
 const PRESET_BG_COLORS = [
   { name: 'سپی (White)', hex: '#ffffff' },
@@ -76,12 +77,22 @@ export const ExportLeaderboardImageModal: React.FC<ExportLeaderboardImageModalPr
     };
   }, [isOpen, players, config, themeConfig, customBgColor]);
 
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isOpen) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   // 1. Download PNG with direct Blob Object URL and Android/iOS resilience
   const handleDownload = async () => {
     if (!generatedImageUrl) return;
-    const dateStr = new Date().toISOString().split('T')[0];
+    const dateStr = getTodayISODate();
     const fileName = `rizbandy-leaderboard-${dateStr}.png`;
 
     const res = await exportCanvasImageMobile({
@@ -103,7 +114,7 @@ export const ExportLeaderboardImageModal: React.FC<ExportLeaderboardImageModalPr
   // 2. Native Mobile Share (iPhone / Android Save Image to Photos & Share)
   const handleNativeShare = async () => {
     if (!generatedImageUrl) return;
-    const dateStr = new Date().toISOString().split('T')[0];
+    const dateStr = getTodayISODate();
     const fileName = `rizbandy-${dateStr}.png`;
 
     const res = await exportCanvasImageMobile({
@@ -163,30 +174,19 @@ export const ExportLeaderboardImageModal: React.FC<ExportLeaderboardImageModalPr
     }
   };
 
-  // Close on Escape key press
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
   return (
     <div 
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto animate-fade-in"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-2 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto animate-fade-in"
       onClick={onClose}
     >
       <div 
-        className="relative w-full max-w-4xl bg-white border border-slate-200 rounded-3xl p-5 sm:p-6 shadow-2xl my-6 text-slate-900"
+        className="relative w-full max-w-4xl max-h-[96dvh] overflow-y-auto bg-white border border-slate-200 rounded-2xl sm:rounded-3xl p-3 sm:p-6 shadow-2xl my-2 sm:my-6 text-slate-900"
         onClick={(e) => e.stopPropagation()}
       >
         
         {/* Modal Top Bar */}
-        <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-200 mb-4">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 mb-4">
+          <div className="flex min-w-0 items-center gap-3">
             <button
               onClick={onClose}
               className="px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-black flex items-center gap-1.5 transition-all shadow-xs active:scale-95"
@@ -220,7 +220,7 @@ export const ExportLeaderboardImageModal: React.FC<ExportLeaderboardImageModalPr
         </div>
 
         {/* Mobile Guidance Banner */}
-        <div className="mb-4 p-3 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-3 text-xs text-emerald-900 font-bold">
+        <div className="mb-4 p-3 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-3 text-xs text-emerald-900 font-bold">
           <div className="flex items-center gap-2">
             <Smartphone className="w-4 h-4 text-emerald-700 shrink-0" />
             <span>بۆ مۆبایل: دوگمەی سەوز دابگرە، یان دەست لەسەر وێنەکە ڕابگرە (Long Press) و هەڵیبژێرە "Save to Photos".</span>

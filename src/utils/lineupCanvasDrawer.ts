@@ -3,6 +3,7 @@ import { FORMATIONS_6V6, KIT_COLORS } from './formations6v6';
 import { evaluateMatchBalance } from './teamBalanceCalculator';
 import { getDefaultAvatar } from './avatarHelper';
 import { getTodayISODate, formatLiveKurdishFullDate } from './dateHelper';
+import { formatIsolatedIsoDate } from './dateFormatter';
 
 // Preload all player avatars asynchronously to guarantee they are drawn into the canvas
 async function preloadPlayerAvatars(players: ComputedPlayerStats[]): Promise<Map<string, HTMLImageElement>> {
@@ -204,7 +205,10 @@ export async function drawLineupToCanvas(
   ctx.fillStyle = '#0f172a';
   ctx.font = 'bold 13px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'right';
-  ctx.fillText(`${finalDate} (${formatLiveKurdishFullDate(finalDate)})`, 36 + dateBoxW - 12, currentY + 37);
+  ctx.save();
+  ctx.direction = 'rtl';
+  ctx.fillText(`${formatIsolatedIsoDate(finalDate)} (${formatLiveKurdishFullDate(finalDate)})`, 36 + dateBoxW - 12, currentY + 37);
+  ctx.restore();
 
   ctx.fillStyle = '#059669';
   ctx.font = 'bold 11px system-ui, -apple-system, sans-serif';

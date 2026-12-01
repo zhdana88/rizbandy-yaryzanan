@@ -17,7 +17,8 @@ import {
   ArrowDown,
 } from 'lucide-react';
 import { ComputedPlayerStats, RankingConfig } from '../types';
-import { BallonDorTrophy, SilverStarTrophy, BronzeMedalTrophy, TapiroDoroTrophy } from './Trophies';
+import { SilverStarTrophy, BronzeMedalTrophy, TapiroDoroTrophy } from './Trophies';
+import { PlayerAvatar } from './PlayerAvatar';
 
 interface RankingTableProps {
   players: ComputedPlayerStats[];
@@ -31,7 +32,7 @@ interface RankingTableProps {
   onMovePlayer: (id: string, direction: 'up' | 'down') => void;
 }
 
-export const RankingTable: React.FC<RankingTableProps> = ({
+const RankingTableComponent: React.FC<RankingTableProps> = ({
   players,
   totalPlayerCount,
   config,
@@ -52,7 +53,7 @@ export const RankingTable: React.FC<RankingTableProps> = ({
     );
   }
 
-  const maxRankNumber = Math.max(...players.map((p) => p.rank));
+  const firstUnrankedIndex = players.findIndex((player) => player.totalMatches === 0);
 
   const getPositionLabel = (pos?: string) => {
     switch (pos) {
@@ -65,11 +66,30 @@ export const RankingTable: React.FC<RankingTableProps> = ({
   };
 
   const getTierBadge = (player: ComputedPlayerStats) => {
-    const isFirst = player.rank === 1;
-    const isSecond = player.rank === 2;
-    const isThird = player.rank === 3;
-    const isLastPlace = player.rank === maxRankNumber && players.length >= 4;
+    const isFirst = player.mvpRank === 1;
+    const isSecond = player.mvpRank === 2;
+    const isThird = player.mvpRank === 3;
+    const isLastPlace = player.isTapiro;
 
+    if (player.totalMatches === 0) {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200">
+          چاوەڕێی یەکەم یاری
+        </span>
+      );
+    }
+
+    if (isLastPlace) {
+      return (
+        <span
+        title={`Shrunk win rate score: ${player.bottomFairScore}`}
+        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-black bg-gradient-to-r from-orange-200 to-amber-100 text-orange-950 border border-orange-400 shadow-xs"
+        >
+          <span>🐗</span>
+          بەرازی زێڕین
+        </span>
+      );
+    }
     if (isFirst) {
       return (
         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-black bg-gradient-to-r from-amber-200 to-yellow-100 text-amber-900 border border-amber-400 shadow-xs">
@@ -94,14 +114,6 @@ export const RankingTable: React.FC<RankingTableProps> = ({
         </span>
       );
     }
-    if (isLastPlace) {
-      return (
-        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-black bg-gradient-to-r from-orange-200 to-amber-100 text-orange-950 border border-orange-400 shadow-xs animate-pulse">
-          <span>🐗</span>
-          بەرازی زێڕین
-        </span>
-      );
-    }
     if (player.tier === 'danger') {
       return (
         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-300">
@@ -110,7 +122,7 @@ export const RankingTable: React.FC<RankingTableProps> = ({
         </span>
       );
     }
-    if (player.tier === 'top' || player.rank <= 6) {
+    if (player.tier === 'top' || (player.rank > 0 && player.rank <= 6)) {
       return (
         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-300">
           <Award className="w-3 h-3 text-emerald-600" />
@@ -126,15 +138,15 @@ export const RankingTable: React.FC<RankingTableProps> = ({
   };
 
   return (
-    <div className="overflow-hidden rounded-2xl bg-white border border-slate-200 shadow-md transition-all mb-6">
-      <div className="overflow-x-auto">
-        <table className="w-full text-right border-collapse">
+    <div className="rounded-2xl bg-white border border-slate-200 shadow-md mb-6">
+      <div className="isolate overflow-x-auto overscroll-x-contain touch-pan-x-y rounded-2xl">
+        <table className="w-full min-w-max text-right border-separate border-spacing-0">
           
           {/* Table Header */}
           <thead>
             <tr className="bg-slate-50 text-slate-700 text-xs font-bold border-b-2 border-slate-200 uppercase tracking-wider select-none divide-x divide-x-reverse divide-slate-200">
-              <th className="py-3.5 px-3 text-center w-16">پلە</th>
-              <th className="py-3.5 px-4 min-w-[230px] bg-slate-100/90 text-slate-900 border-x border-slate-200 font-extrabold">ناوی یاریزان و خەڵاتەکان</th>
+              <th className="sticky right-0 z-40 py-3.5 px-3 text-center w-16 bg-slate-50 bg-clip-padding">پلە</th>
+              <th className="sticky right-16 z-30 py-3.5 px-4 min-w-[230px] bg-slate-100 bg-clip-padding text-slate-900 border-x border-slate-200 font-extrabold">ناوی یاریزان و خەڵاتەکان</th>
               <th className="py-3.5 px-2 text-center w-14 text-emerald-700 font-bold" title="بردنەوە (٣ خاڵ)">ب (W)</th>
               <th className="py-3.5 px-2 text-center w-14 text-slate-600 font-bold" title="یەکسانبوون (١ خاڵ)">ی (D)</th>
               <th className="py-3.5 px-2 text-center w-14 text-rose-600 font-bold" title="دۆڕان (٠ خاڵ)">د (L)</th>
@@ -149,7 +161,10 @@ export const RankingTable: React.FC<RankingTableProps> = ({
                 ڕێژەی بردنەوە
               </th>
               <th className="py-3.5 px-3 text-center min-w-[110px] bg-emerald-50 text-emerald-800 font-black border-x border-emerald-200" title="نمرەی WPI (ڕێژەی سەرکەوتن + بۆنۆسی ئەزموون و یارییەکان)">
-                نمرەی دادپەروەرانە
+                WPI (خام)
+              </th>
+              <th className="py-3.5 px-3 text-center min-w-[115px] bg-teal-50 text-teal-800 font-black border-x border-teal-200" title="WPI × min(1, √(یاری ÷ 10))">
+                WPI بە پێی بەشداری
               </th>
               <th className="py-3.5 px-3 text-center min-w-[120px] text-slate-700">ڕێتینگ (لە ١٠)</th>
               <th className="py-3.5 px-3 text-center min-w-[125px]">خەڵات و ئاست</th>
@@ -163,38 +178,70 @@ export const RankingTable: React.FC<RankingTableProps> = ({
               const isFirst = player.rank === 1;
               const isSecond = player.rank === 2;
               const isThird = player.rank === 3;
+              const isUnranked = player.totalMatches === 0;
+              const isMvp = player.mvpRank === 1;
+              const isMvpSecond = player.mvpRank === 2;
               const isElite = player.rank >= 4 && player.rank <= 6;
-              const isLastPlace = player.rank === maxRankNumber && players.length >= 4;
-              const isDanger = !isLastPlace && player.rank >= players.length - 2 && players.length >= 4;
+              const isLastPlace = player.isTapiro;
+              const isDanger = player.tier === 'danger' && !isLastPlace;
 
               // Compute distinct row background and border styles
-              const rowClass = isFirst
-                ? 'bg-amber-50/90 hover:bg-amber-100/80 border-b-2 border-amber-300'
-                : isSecond
-                ? 'bg-emerald-50/70 hover:bg-emerald-100/80 border-b-2 border-emerald-300'
-                : isThird
-                ? 'bg-amber-50/40 hover:bg-amber-100/60 border-b-2 border-amber-200'
-                : isElite
-                ? 'bg-teal-50/40 hover:bg-teal-100/60 border-b border-teal-200'
-                : isLastPlace
-                ? 'bg-orange-50/80 hover:bg-orange-100/90 border-b-2 border-orange-400'
+              const rowClass = isLastPlace
+                ? 'bg-orange-50 hover:bg-orange-100 border-b-2 border-orange-400'
                 : isDanger
-                ? 'bg-rose-50/70 hover:bg-rose-100/80 border-b-2 border-rose-300'
+                ? 'bg-rose-50 hover:bg-rose-100 border-b-2 border-rose-300'
+                : isFirst
+                ? 'bg-amber-50 hover:bg-amber-100 border-b-2 border-amber-300'
+                : isSecond
+                ? 'bg-emerald-50 hover:bg-emerald-100 border-b-2 border-emerald-300'
+                : isThird
+                ? 'bg-amber-50 hover:bg-amber-100 border-b-2 border-amber-200'
+                : isElite
+                ? 'bg-teal-50 hover:bg-teal-100 border-b border-teal-200'
                 : idx % 2 === 1
-                ? 'bg-slate-50/80 hover:bg-slate-100/80 border-b border-slate-300'
-                : 'bg-white hover:bg-slate-50/90 border-b border-slate-300';
+                ? 'bg-slate-50 hover:bg-slate-100 border-b border-slate-300'
+                : 'bg-white hover:bg-slate-50 border-b border-slate-300';
+              const stickyCellBackground = isLastPlace
+                ? 'bg-orange-50 group-hover:bg-orange-100'
+                : isDanger
+                ? 'bg-rose-50 group-hover:bg-rose-100'
+                : isFirst
+                ? 'bg-amber-50 group-hover:bg-amber-100'
+                : isSecond
+                ? 'bg-emerald-50 group-hover:bg-emerald-100'
+                : isThird
+                ? 'bg-amber-50 group-hover:bg-amber-100'
+                : isElite
+                ? 'bg-teal-50 group-hover:bg-teal-100'
+                : idx % 2 === 1
+                ? 'bg-slate-50 group-hover:bg-slate-100'
+                : 'bg-white group-hover:bg-slate-50';
 
               return (
-                <tr
-                  key={player.id}
-                  className={`group transition-colors duration-150 divide-x divide-x-reverse divide-slate-200/90 ${rowClass}`}
-                >
+                <React.Fragment key={player.id}>
+                  {idx === firstUnrankedIndex && (
+                    <tr className="bg-slate-100 border-y border-slate-300">
+                      <td colSpan={isAdmin ? 13 : 12} className="px-4 py-2 text-xs font-bold text-slate-600">
+                        Unranked — چاوەڕێی یەکەم یاری
+                      </td>
+                    </tr>
+                  )}
+                  <tr
+                    className={`group divide-x divide-x-reverse divide-slate-200/90 ${rowClass}`}
+                  >
                   
                   {/* Rank Number & Mini Trophy Display */}
-                  <td className="py-3.5 px-2 text-center font-display font-bold">
-                    {isFirst ? (
+                  <td className={`sticky right-0 z-40 w-16 min-w-16 py-3.5 px-2 text-center font-display font-bold border-l border-slate-200 bg-clip-padding ${stickyCellBackground}`}>
+                    {isUnranked ? (
+                      <span className="text-xs font-bold text-slate-500">—</span>
+                    ) : isLastPlace ? (
                       <div className="flex flex-col items-center justify-center gap-0.5">
-                        <BallonDorTrophy size={26} glow={false} />
+                        <TapiroDoroTrophy size={26} glow={false} />
+                        <span className="text-[10px] font-black text-orange-900">#{player.rank}</span>
+                      </div>
+                    ) : isFirst ? (
+                      <div className="flex flex-col items-center justify-center gap-0.5">
+                        <Trophy className="w-6 h-6 text-amber-600" />
                         <span className="text-[10px] font-black text-amber-800">#1</span>
                       </div>
                     ) : isSecond ? (
@@ -213,11 +260,6 @@ export const RankingTable: React.FC<RankingTableProps> = ({
                           {player.rank}
                         </span>
                       </div>
-                    ) : isLastPlace ? (
-                      <div className="flex flex-col items-center justify-center gap-0.5">
-                        <TapiroDoroTrophy size={26} glow={false} />
-                        <span className="text-[10px] font-black text-orange-900">#{player.rank}</span>
-                      </div>
                     ) : isDanger ? (
                       <div className="flex flex-col items-center justify-center">
                         <span className="w-6 h-6 rounded-full bg-rose-100 text-rose-800 border border-rose-300 flex items-center justify-center text-xs font-black shadow-2xs">
@@ -232,12 +274,17 @@ export const RankingTable: React.FC<RankingTableProps> = ({
                   </td>
 
                   {/* Player Name, Avatar & Custom Award Pill */}
-                  <td className="py-3 px-3.5 bg-white/95 border-x-2 border-slate-200">
-                    <div 
+                  <td className={`sticky right-16 z-30 py-3 px-3.5 border-x-2 border-slate-200 bg-clip-padding ${stickyCellBackground}`}>
+                    <div
                       onClick={() => onSelectPlayer(player)}
-                      className="cursor-pointer flex items-center gap-3 group-hover:translate-x-[-2px] transition-transform"
+                      className="cursor-pointer flex items-center gap-3"
                     >
-                      <div className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold shrink-0 overflow-hidden shadow-xs relative ${
+                      <PlayerAvatar
+                        name={player.name}
+                        src={player.avatar}
+                        size={36}
+                        fallbackText={player.name.slice(0, 1)}
+                        className={`w-9 h-9 rounded-full text-xs font-bold shadow-xs ${
                         isFirst
                           ? 'bg-amber-100 text-amber-800 border-2 border-amber-400 ring-2 ring-amber-200'
                           : isSecond
@@ -247,30 +294,20 @@ export const RankingTable: React.FC<RankingTableProps> = ({
                           : isDanger
                           ? 'bg-rose-100 text-rose-800 border border-rose-300'
                           : 'bg-slate-100 text-slate-700 border border-slate-300'
-                      }`}>
-                        {player.avatar ? (
-                          <img 
-                            src={player.avatar} 
-                            alt={player.name} 
-                            className="w-full h-full object-cover" 
-                            referrerPolicy="no-referrer"
-                          />
-                        ) : (
-                          player.name.slice(0, 1)
-                        )}
-                      </div>
+                        }`}
+                      />
 
                       <div className="min-w-0 flex-1">
-                        <div className="font-bold text-slate-900 group-hover:text-emerald-700 transition flex items-center gap-1.5 flex-wrap">
+                        <div className="font-bold text-slate-900 group-hover:text-emerald-700 flex items-center gap-1.5 flex-wrap">
                           <span className="text-sm font-black">{player.name}</span>
                           
                           {/* Award Badges next to name */}
-                          {isFirst && (
+                          {isMvp && (
                             <span className="px-1.5 py-0.2 rounded text-[10px] bg-amber-100 text-amber-900 border border-amber-300 font-extrabold flex items-center gap-0.5">
                               🏆 باڵۆن دۆر
                             </span>
                           )}
-                          {isSecond && (
+                          {isMvpSecond && (
                             <span className="px-1.5 py-0.2 rounded text-[10px] bg-slate-100 text-slate-800 border border-slate-300 font-extrabold flex items-center gap-0.5">
                               🥈 ئەستێرەی زیوین
                             </span>
@@ -354,10 +391,17 @@ export const RankingTable: React.FC<RankingTableProps> = ({
                     </span>
                   </td>
 
-                  {/* Fair Score (WPI) */}
+                  {/* Raw WPI */}
                   <td className="py-3 px-3 text-center bg-emerald-50/60 border-x border-emerald-200">
                     <span className="font-black text-emerald-800 font-display text-sm">
-                      {player.fairScore}
+                      {player.wpi}
+                    </span>
+                  </td>
+
+                  {/* Attendance-adjusted WPI */}
+                  <td className="py-3 px-3 text-center bg-teal-50/60 border-x border-teal-200">
+                    <span className="font-black text-teal-800 font-display text-sm">
+                      {player.adjustedWpi}
                     </span>
                   </td>
 
@@ -397,7 +441,7 @@ export const RankingTable: React.FC<RankingTableProps> = ({
                         {/* Manual leaderboard ordering */}
                         <button
                           onClick={() => onMovePlayer(player.id, 'up')}
-                          disabled={player.rank === 1}
+                          disabled={player.rank === 0 || player.rank === 1}
                           className="p-1 rounded text-slate-600 hover:text-emerald-800 hover:bg-emerald-100 disabled:opacity-30 disabled:cursor-not-allowed transition"
                           title="بەرزکردنەوەی پلەی یاریزان"
                           aria-label={`Move ${player.name} up in the leaderboard`}
@@ -406,7 +450,7 @@ export const RankingTable: React.FC<RankingTableProps> = ({
                         </button>
                         <button
                           onClick={() => onMovePlayer(player.id, 'down')}
-                          disabled={player.rank === totalPlayerCount}
+                          disabled={player.rank === 0 || player.rank === totalPlayerCount}
                           className="p-1 rounded text-slate-600 hover:text-emerald-800 hover:bg-emerald-100 disabled:opacity-30 disabled:cursor-not-allowed transition"
                           title="نزمکردنەوەی پلەی یاریزان"
                           aria-label={`Move ${player.name} down in the leaderboard`}
@@ -464,6 +508,7 @@ export const RankingTable: React.FC<RankingTableProps> = ({
                   )}
 
                 </tr>
+                </React.Fragment>
               );
             })}
           </tbody>
@@ -495,3 +540,5 @@ export const RankingTable: React.FC<RankingTableProps> = ({
     </div>
   );
 };
+
+export const RankingTable = React.memo(RankingTableComponent);

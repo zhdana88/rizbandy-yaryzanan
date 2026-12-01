@@ -14,6 +14,7 @@ import {
 import { ComputedPlayerStats, LineupMatchState } from '../types';
 import { drawLineupToCanvas } from '../utils/lineupCanvasDrawer';
 import { exportCanvasImageMobile, dataURLToBlob } from '../utils/mobileExportHelper';
+import { getTodayISODate } from '../utils/dateHelper';
 
 interface ExportLineupImageModalProps {
   isOpen: boolean;
@@ -71,7 +72,7 @@ export const ExportLineupImageModal: React.FC<ExportLineupImageModalProps> = ({
 
   const handleDownload = async () => {
     if (!dataUrl) return;
-    const dateStr = matchState.date || new Date().toISOString().split('T')[0];
+    const dateStr = matchState.date || getTodayISODate();
     const fileName = `Lineup-6v6-${matchState.teamA.name}-vs-${matchState.teamB.name}-${dateStr}.png`;
 
     const res = await exportCanvasImageMobile({
@@ -108,7 +109,7 @@ export const ExportLineupImageModal: React.FC<ExportLineupImageModalProps> = ({
 
   const handleShareMobile = async () => {
     if (!dataUrl) return;
-    const dateStr = matchState.date || new Date().toISOString().split('T')[0];
+    const dateStr = matchState.date || getTodayISODate();
     const fileName = `Lineup-6v6-${matchState.teamA.name}-vs-${matchState.teamB.name}-${dateStr}.png`;
 
     const res = await exportCanvasImageMobile({
@@ -126,8 +127,8 @@ export const ExportLineupImageModal: React.FC<ExportLineupImageModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md overflow-y-auto">
-      <div className="relative w-full max-w-4xl bg-white border border-slate-200 rounded-3xl p-5 sm:p-7 shadow-2xl my-auto text-slate-900">
+    <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-2 sm:p-4 bg-slate-950/85 backdrop-blur-md overflow-y-auto">
+      <div className="relative w-full max-w-4xl max-h-[96dvh] overflow-y-auto bg-white border border-slate-200 rounded-2xl sm:rounded-3xl p-3 sm:p-7 shadow-2xl my-2 sm:my-auto text-slate-900">
         
         {/* Close Button */}
         <button
@@ -202,7 +203,7 @@ export const ExportLineupImageModal: React.FC<ExportLineupImageModalProps> = ({
         {/* Preview Container */}
         <div 
           ref={containerRef}
-          className="relative w-full max-h-[62vh] overflow-y-auto bg-slate-100 rounded-2xl border border-slate-200 p-2 sm:p-4 flex items-center justify-center shadow-inner"
+          className="relative w-full max-h-[58dvh] overflow-y-auto bg-slate-100 rounded-2xl border border-slate-200 p-2 sm:p-4 flex items-center justify-center shadow-inner"
         >
           {isGenerating ? (
             <div className="py-20 flex flex-col items-center justify-center text-slate-500 gap-3">

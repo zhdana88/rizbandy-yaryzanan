@@ -5,17 +5,37 @@
     --font-kurdish: 'Vazirmatn', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     --font-display: 'Outfit', 'Vazirmatn', sans-serif;
   }
-  
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
   body {
     font-family: var(--font-kurdish);
     background-color: #f8fafc;
     color: #0f172a;
-    overflow-x: hidden;
+  }
+
+  input[type='date'] {
+    direction: ltr;
   }
 
   :focus-visible {
     outline: 3px solid #059669;
     outline-offset: 2px;
+  }
+
+  @supports not (overflow: clip) {
+    html,
+    body,
+    #root {
+      overflow-x: hidden;
+    }
   }
 }
 
@@ -25,6 +45,16 @@
 
 .font-display {
   font-family: var(--font-display);
+}
+
+@layer utilities {
+  .touch-pan-x-y {
+    touch-action: pan-x pan-y pinch-zoom;
+  }
+
+  .touch-pan-y-zoom {
+    touch-action: pan-y pinch-zoom;
+  }
 }
 
 /* Custom Sports Pattern in Light Theme */
@@ -60,7 +90,27 @@
 
 .animate-card-slide-in {
   animation: cardSlideIn 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
-  will-change: transform, opacity;
+}
+
+@media (max-width: 640px) {
+  #root [class*="backdrop-blur-"] {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  .animate-card-slide-in {
+    animation: none;
+  }
+
+  #root .animate-pulse,
+  #root .animate-bounce,
+  #root .animate-ping {
+    animation: none !important;
+  }
+
+  .pitch-pattern {
+    background-image: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

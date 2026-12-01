@@ -71,6 +71,16 @@ export const PlayerEditModal: React.FC<PlayerEditModalProps> = ({
     setIsDragOver(false);
   }, [playerToEdit, isOpen]);
 
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isOpen) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   // Process & compress uploaded image file into lightweight base64 Data URL
@@ -171,19 +181,6 @@ export const PlayerEditModal: React.FC<PlayerEditModalProps> = ({
 
     onClose();
   };
-
-  // Close on Escape key
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
-  if (!isOpen) return null;
 
   return (
     <div 
@@ -389,7 +386,7 @@ export const PlayerEditModal: React.FC<PlayerEditModalProps> = ({
           </div>
 
           {/* Results: Wins, Draws, Losses */}
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div>
               <label className="block text-emerald-800 font-bold mb-1">
                 بردنەوە (Wins):

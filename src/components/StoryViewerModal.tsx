@@ -296,10 +296,20 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
           <div className="relative group p-1 rounded-3xl bg-gradient-to-tr from-amber-400 via-emerald-400 to-teal-300 shadow-2xl shadow-emerald-500/20">
             <div className="relative w-64 h-64 sm:w-80 sm:h-80 rounded-[22px] overflow-hidden bg-slate-950 flex items-center justify-center border-4 border-slate-900">
               <img 
+                key={currentImage}
                 src={currentImage} 
                 alt={`Tournament Story ${activeStoryIndex + 1}`} 
-                className="w-full h-full object-contain transition-all duration-500"
+                className="w-full h-full object-contain transition-opacity duration-200"
                 referrerPolicy="no-referrer"
+                onError={(e) => {
+                  const image = e.currentTarget;
+                  if (image.dataset.fallbackApplied) {
+                    image.style.visibility = 'hidden';
+                    return;
+                  }
+                  image.dataset.fallbackApplied = 'true';
+                  image.src = '/logo.jpg';
+                }}
               />
 
               {/* Prev / Next Chevrons on hover */}
@@ -348,7 +358,23 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
                 <div className={`w-12 h-12 rounded-xl overflow-hidden border-2 transition-all ${
                   idx === activeStoryIndex ? 'border-emerald-400 scale-105 shadow-md shadow-emerald-500/30' : 'border-slate-800 opacity-60 hover:opacity-100'
                 }`}>
-                  <img src={imgUrl} alt={`Thumb ${idx}`} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                  <img
+                    src={imgUrl}
+                    alt={`Thumb ${idx}`}
+                    className="w-full h-full object-cover"
+                    referrerPolicy="no-referrer"
+                    loading="lazy"
+                    decoding="async"
+                    onError={(e) => {
+                      const image = e.currentTarget;
+                      if (image.dataset.fallbackApplied) {
+                        image.style.visibility = 'hidden';
+                        return;
+                      }
+                      image.dataset.fallbackApplied = 'true';
+                      image.src = '/logo.jpg';
+                    }}
+                  />
                 </div>
 
                 {/* Delete button on thumb */}

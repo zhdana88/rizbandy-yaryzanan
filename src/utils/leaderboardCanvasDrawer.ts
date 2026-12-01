@@ -1,6 +1,7 @@
 import { ComputedPlayerStats, RankingConfig, ThemeConfig } from '../types';
 import { getDefaultAvatar } from './avatarHelper';
 import { getTodayISODate, formatLiveKurdishFullDate } from './dateHelper';
+import { formatIsolatedIsoDate } from './dateFormatter';
 
 // Preload all player avatars asynchronously to draw real photos onto the canvas
 async function preloadPlayerAvatars(players: ComputedPlayerStats[]): Promise<Map<string, HTMLImageElement>> {
@@ -387,13 +388,15 @@ export async function drawLeaderboardToCanvas(
   const scale = 2; // ٢ قات کردنی کوالیتی بۆ ئەوەی ڕێتینا و زۆر ڕوون بێت
   const width = 1180;
   
-  // Calculate bottom 2 danger zone players
-  const top1 = players[0];
-  const top2 = players[1];
-  
-  // Find bottom 2 players (relegation zone)
-  const bottomPlayers = players.length >= 4 
-    ? [players[players.length - 2], players[players.length - 1]] 
+  const activePlayers = players.filter((player) => player.totalMatches > 0);
+  const mvpPlayers = [...activePlayers].sort((a, b) => a.mvpRank - b.mvpRank);
+  const top1 = mvpPlayers[0];
+  const top2 = mvpPlayers[1];
+
+  const bottomPlayers = activePlayers.length >= 4
+    ? [...activePlayers]
+        .sort((a, b) => a.bottomFairRank - b.bottomFairRank)
+        .slice(-2)
     : [];
 
   const hasDangerSpotlight = bottomPlayers.length === 2;
@@ -506,12 +509,15 @@ export async function drawLeaderboardToCanvas(
   ctx.fillStyle = '#64748b';
   ctx.font = '10px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'right';
+  ctx.save();
+  ctx.direction = 'rtl';
   ctx.fillText('بەرواری نوێکردنەوە:', 36 + lbDateW - 10, currentY + 20);
 
   ctx.fillStyle = '#0f172a';
   ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'right';
-  ctx.fillText(`${todayStr} (${formatLiveKurdishFullDate(todayStr)})`, 36 + lbDateW - 10, currentY + 35);
+  ctx.fillText(`${formatIsolatedIsoDate(todayStr)} (${formatLiveKurdishFullDate(todayStr)})`, 36 + lbDateW - 10, currentY + 35);
+  ctx.restore();
 
   ctx.fillStyle = '#059669';
   ctx.font = 'bold 11px system-ui, -apple-system, sans-serif';
@@ -607,7 +613,7 @@ export async function drawLeaderboardToCanvas(
     ctx.textAlign = 'left';
     ctx.fillStyle = '#854d0e';
     ctx.font = 'bold 16px system-ui, -apple-system, sans-serif';
-    ctx.fillText(`WPI: ${top1.fairScore}`, box1X + 66, currentY + 38);
+    ctx.fillText(`WPI: ${top1.wpi} • Adjusted: ${top1.adjustedWpi}`, box1X + 66, currentY + 38);
     ctx.fillStyle = '#a16207';
     ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
     ctx.fillText(`${top1.totalPoints} خاڵ • ${top1.winRate}%`, box1X + 66, currentY + 60);
@@ -649,7 +655,7 @@ export async function drawLeaderboardToCanvas(
     ctx.textAlign = 'left';
     ctx.fillStyle = '#166534';
     ctx.font = 'bold 16px system-ui, -apple-system, sans-serif';
-    ctx.fillText(`WPI: ${top2.fairScore}`, box2X + 66, currentY + 38);
+    ctx.fillText(`WPI: ${top2.wpi} • Adjusted: ${top2.adjustedWpi}`, box2X + 66, currentY + 38);
     ctx.fillStyle = '#15803d';
     ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
     ctx.fillText(`${top2.totalPoints} خاڵ • ${top2.winRate}%`, box2X + 66, currentY + 60);
@@ -683,7 +689,7 @@ export async function drawLeaderboardToCanvas(
     ctx.textAlign = 'right';
     ctx.fillStyle = '#b91c1c';
     ctx.font = 'bold 11px system-ui, -apple-system, sans-serif';
-    ctx.fillText(`⚠️ مەترسی دابەزین (#${danger1.rank}) • پێویستی بە سەرکەوتنە`, dBox1X + boxWidth - 76, currentY + 22);
+    ctx.fillText(`⚠️ پلەی هاوسەنگی #${danger1.bottomFairRank} • پێویستی بە سەرکەوتنە`, dBox1X + boxWidth - 76, currentY + 22);
 
     // Player Name
     ctx.fillStyle = '#0f172a';
@@ -699,7 +705,7 @@ export async function drawLeaderboardToCanvas(
     ctx.textAlign = 'left';
     ctx.fillStyle = '#b91c1c';
     ctx.font = 'bold 16px system-ui, -apple-system, sans-serif';
-    ctx.fillText(`WPI: ${danger1.fairScore}`, dBox1X + 54, currentY + 38);
+    ctx.fillText(`Score: ${danger1.bottomFairScore}`, dBox1X + 54, currentY + 38);
     ctx.fillStyle = '#991b1b';
     ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
     ctx.fillText(`${danger1.totalPoints} خاڵ • ${danger1.winRate}%`, dBox1X + 54, currentY + 60);
@@ -735,7 +741,7 @@ export async function drawLeaderboardToCanvas(
     ctx.textAlign = 'right';
     ctx.fillStyle = '#9a3412';
     ctx.font = 'bold 11px system-ui, -apple-system, sans-serif';
-    ctx.fillText(`🐗 خەڵاتی بەرازی زێڕین (Tapiro d'Oro) • پلەی #${danger2.rank}`, dBox2X + boxWidth - 76, currentY + 22);
+    ctx.fillText(`🐗 خەڵاتی بەرازی زێڕین (Tapiro d'Oro) • پلەی هاوسەنگی #${danger2.bottomFairRank}`, dBox2X + boxWidth - 76, currentY + 22);
 
     // Player Name
     ctx.fillStyle = '#0f172a';
@@ -751,7 +757,7 @@ export async function drawLeaderboardToCanvas(
     ctx.textAlign = 'left';
     ctx.fillStyle = '#c2410c';
     ctx.font = 'bold 16px system-ui, -apple-system, sans-serif';
-    ctx.fillText(`WPI: ${danger2.fairScore}`, dBox2X + 66, currentY + 38);
+    ctx.fillText(`Score: ${danger2.bottomFairScore}`, dBox2X + 66, currentY + 38);
     ctx.fillStyle = '#9a3412';
     ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
     ctx.fillText(`${danger2.totalPoints} خاڵ • ${danger2.winRate}%`, dBox2X + 66, currentY + 60);
@@ -773,6 +779,7 @@ export async function drawLeaderboardToCanvas(
     { key: 'points', label: 'خاڵ', width: 75 },
     { key: 'winRate', label: '٪ ڕێژەی', width: 95 },
     { key: 'wpi', label: 'WPI Score', width: 110 },
+    { key: 'adjustedWpi', label: 'Adjusted WPI', width: 115 },
     { key: 'rating', label: 'ڕەیتینگ', width: 85 },
   ];
 
@@ -796,19 +803,24 @@ export async function drawLeaderboardToCanvas(
   currentY += tableHeaderHeight;
 
   // 6. Table Rows
-  const maxRankNumber = Math.max(...players.map((p) => p.rank));
-
   players.forEach((p, index) => {
     const rowY = currentY + index * rowHeight;
-    const isTop1 = p.rank === 1;
-    const isTop2 = p.rank === 2;
-    const isTop3 = p.rank === 3;
+    const isUnranked = p.totalMatches === 0;
+    const isTop1 = p.mvpRank === 1;
+    const isTop2 = p.mvpRank === 2;
+    const isTop3 = p.mvpRank === 3;
     const isElite = p.rank >= 4 && p.rank <= 6;
-    const isLastPlace = p.rank === maxRankNumber && players.length >= 4;
-    const isDanger = !isLastPlace && p.rank >= players.length - 2 && players.length >= 4;
+    const isLastPlace = p.isTapiro;
+    const isDanger = p.tier === 'danger' && !isLastPlace;
 
     // Row Background Color based on Ranking Level
-    if (isTop1) {
+    if (isLastPlace) {
+      ctx.fillStyle = '#fff7ed';
+    } else if (isDanger) {
+      ctx.fillStyle = '#fff1f2';
+    } else if (isUnranked) {
+      ctx.fillStyle = '#f1f5f9';
+    } else if (isTop1) {
       ctx.fillStyle = '#fef9c3'; // Rich Gold
     } else if (isTop2) {
       ctx.fillStyle = '#ecfdf5'; // Crisp Emerald / Silver
@@ -816,10 +828,6 @@ export async function drawLeaderboardToCanvas(
       ctx.fillStyle = '#fffbeb'; // Warm Bronze
     } else if (isElite) {
       ctx.fillStyle = '#f0fdfa'; // Light Teal / Elite
-    } else if (isLastPlace) {
-      ctx.fillStyle = '#fff7ed'; // Tapiro Warm Orange
-    } else if (isDanger) {
-      ctx.fillStyle = '#fff1f2'; // Danger Rose
     } else if (index % 2 === 1) {
       ctx.fillStyle = '#f8fafc'; // Clean alternating light grey
     } else {
@@ -888,18 +896,21 @@ export async function drawLeaderboardToCanvas(
         case 'rank':
           ctx.textAlign = 'center';
           ctx.font = 'bold 13px system-ui, -apple-system, sans-serif';
-          if (isTop1) {
-            ctx.fillStyle = '#854d0e';
-            ctx.fillText('🥇 1', cellX + col.width / 2, textY);
-          } else if (isTop2) {
-            ctx.fillStyle = '#166534';
-            ctx.fillText('🥈 2', cellX + col.width / 2, textY);
-          } else if (isTop3) {
-            ctx.fillStyle = '#92400e';
-            ctx.fillText('🥉 3', cellX + col.width / 2, textY);
+          if (isUnranked) {
+            ctx.fillStyle = '#64748b';
+            ctx.fillText('—', cellX + col.width / 2, textY);
           } else if (isLastPlace) {
             ctx.fillStyle = '#c2410c';
             ctx.fillText(`🐗 #${p.rank}`, cellX + col.width / 2, textY);
+          } else if (isTop1) {
+            ctx.fillStyle = '#854d0e';
+            ctx.fillText(`🥇 #${p.rank}`, cellX + col.width / 2, textY);
+          } else if (isTop2) {
+            ctx.fillStyle = '#166534';
+            ctx.fillText(`🥈 #${p.rank}`, cellX + col.width / 2, textY);
+          } else if (isTop3) {
+            ctx.fillStyle = '#92400e';
+            ctx.fillText(`🥉 #${p.rank}`, cellX + col.width / 2, textY);
           } else if (isDanger) {
             ctx.fillStyle = '#dc2626';
             ctx.fillText(`⚠️ #${p.rank}`, cellX + col.width / 2, textY);
@@ -1053,7 +1064,14 @@ export async function drawLeaderboardToCanvas(
             : isDanger 
             ? '#dc2626' 
             : '#059669';
-          ctx.fillText(p.fairScore.toString(), cellX + col.width / 2, textY);
+          ctx.fillText(p.wpi.toString(), cellX + col.width / 2, textY);
+          break;
+
+        case 'adjustedWpi':
+          ctx.textAlign = 'center';
+          ctx.font = 'bold 13px system-ui, -apple-system, sans-serif';
+          ctx.fillStyle = '#0f766e';
+          ctx.fillText(p.adjustedWpi.toString(), cellX + col.width / 2, textY);
           break;
 
         case 'rating':
@@ -1077,7 +1095,7 @@ export async function drawLeaderboardToCanvas(
   ctx.fillStyle = '#059669';
   ctx.font = 'bold 11px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'right';
-  ctx.fillText('🏆 زێڕین: تۆپ پلەیەر و باڵۆن دۆر  |  🥈 زیوین: ئەستێرەی دووەم  |  🐗 بەرازی زێڕین: کۆتایی خشتە', width - 36, currentY + 12);
+  ctx.fillText('🏆 زێڕین: باڵۆن دۆر  |  🥈 زیوین: ئەستێرەی دووەم  |  🐗 بەرازی زێڕین: نمرەی هاوسەنگی خوارەوە', width - 36, currentY + 12);
 
   ctx.textAlign = 'left';
   ctx.fillStyle = '#64748b';

@@ -9,17 +9,14 @@ interface DangerZoneAlertProps {
   onSelectPlayer: (player: ComputedPlayerStats) => void;
 }
 
-export const DangerZoneAlert: React.FC<DangerZoneAlertProps> = ({
+const DangerZoneAlertComponent: React.FC<DangerZoneAlertProps> = ({
   dangerPlayers,
   onSelectPlayer,
 }) => {
   if (!dangerPlayers || dangerPlayers.length === 0) return null;
 
-  // Identify the absolute last place player (lowest score / highest rank number)
-  const maxRank = Math.max(...dangerPlayers.map((p) => p.rank));
-
   return (
-    <div className="mb-8 rounded-3xl bg-gradient-to-br from-rose-50/90 via-white to-rose-50/50 border-2 border-rose-200 p-5 shadow-xs">
+    <div className="mb-8 min-w-0 rounded-3xl bg-gradient-to-br from-rose-50/90 via-white to-rose-50/50 border-2 border-rose-200 p-3.5 sm:p-5 shadow-xs">
       
       {/* Section Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-rose-200/80">
@@ -46,7 +43,7 @@ export const DangerZoneAlert: React.FC<DangerZoneAlertProps> = ({
       {/* Grid of Danger Zone Player Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {dangerPlayers.map((player) => {
-          const isLastPlace = player.rank === maxRank;
+          const isLastPlace = player.isTapiro;
 
           return (
             <div
@@ -59,14 +56,14 @@ export const DangerZoneAlert: React.FC<DangerZoneAlertProps> = ({
               }`}
             >
               {/* Top row with Tag and Score */}
-              <div className="flex items-center justify-between mb-3 relative z-10">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3 relative z-10">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className={`px-2.5 py-0.5 rounded-xl font-black text-xs border flex items-center gap-1 ${
                     isLastPlace 
                       ? 'bg-rose-600 text-white border-rose-700 shadow-2xs' 
                       : 'bg-rose-100 text-rose-900 border-rose-300'
                   }`}>
-                    <span>⚠️ پلەی #{player.rank}</span>
+                    <span>⚠️ پلەی هاوسەنگی #{player.bottomFairRank}</span>
                   </span>
                   
                   {isLastPlace ? (
@@ -81,16 +78,16 @@ export const DangerZoneAlert: React.FC<DangerZoneAlertProps> = ({
                 </div>
 
                 <div className="text-left bg-rose-50/80 px-2.5 py-1 rounded-xl border border-rose-200 shadow-2xs">
-                  <span className="text-[10px] text-rose-700 font-bold block">نمرەی WPI</span>
+                  <span className="text-[10px] text-rose-700 font-bold block">نمرەی هاوسەنگ</span>
                   <span className="text-lg font-black text-rose-900 font-display">
-                    {player.fairScore}
+                    {player.bottomFairScore}
                   </span>
                 </div>
               </div>
 
               {/* Middle row: Avatar, Info, and Tapiro D'oro Trophy */}
-              <div className="flex items-center justify-between gap-3 my-2 relative z-10">
-                <div className="flex items-center gap-3.5 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2 my-2 relative z-10">
+                <div className="flex flex-1 items-center gap-2 sm:gap-3.5 min-w-0">
                   
                   {/* Avatar */}
                   <div className="relative shrink-0">
@@ -156,7 +153,7 @@ export const DangerZoneAlert: React.FC<DangerZoneAlertProps> = ({
               </div>
 
               {/* Bottom row: Match stats */}
-              <div className="grid grid-cols-4 gap-2 pt-3 mt-2 border-t border-rose-100 text-center text-xs relative z-10">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 mt-2 border-t border-rose-100 text-center text-xs relative z-10">
                 <div className="bg-slate-50 rounded-xl py-1 px-1 border border-slate-200 shadow-2xs">
                   <span className="text-slate-500 block text-[9px] font-bold">یاری</span>
                   <span className="font-black text-slate-800 font-display">{player.totalMatches}</span>
@@ -183,4 +180,6 @@ export const DangerZoneAlert: React.FC<DangerZoneAlertProps> = ({
     </div>
   );
 };
+
+export const DangerZoneAlert = React.memo(DangerZoneAlertComponent);
 

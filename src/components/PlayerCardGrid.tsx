@@ -11,6 +11,7 @@ import {
   Plus
 } from 'lucide-react';
 import { ComputedPlayerStats, RankingConfig } from '../types';
+import { PlayerAvatar } from './PlayerAvatar';
 
 interface PlayerCardGridProps {
   players: ComputedPlayerStats[];
@@ -22,7 +23,7 @@ interface PlayerCardGridProps {
   onQuickUpdate: (id: string, type: 'win' | 'draw' | 'loss', delta: number) => void;
 }
 
-export const PlayerCardGrid: React.FC<PlayerCardGridProps> = ({
+const PlayerCardGridComponent: React.FC<PlayerCardGridProps> = ({
   players,
   config,
   isAdmin,
@@ -41,24 +42,32 @@ export const PlayerCardGrid: React.FC<PlayerCardGridProps> = ({
     }
   };
 
+  const firstUnrankedIndex = players.findIndex((player) => player.totalMatches === 0);
+
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+    <div className="touch-pan-y-zoom grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
       {players.map((player, index) => {
-        const isChampion = player.rank <= 2;
+        const isUnranked = player.totalMatches === 0;
+        const isChampion = player.mvpRank > 0 && player.mvpRank <= 2;
         const isDanger = player.tier === 'danger';
 
         return (
-          <div
-            key={player.id}
-            style={{ animationDelay: `${Math.min(index * 40, 400)}ms` }}
-            className={`animate-card-slide-in relative flex flex-col justify-between rounded-2xl p-4 transition-all duration-300 border ${
-              isChampion
-                ? 'bg-gradient-to-b from-amber-950/20 via-slate-900 to-slate-900 border-amber-500/30 hover:border-amber-400 hover:shadow-lg hover:shadow-amber-500/10'
-                : isDanger
-                ? 'bg-gradient-to-b from-red-950/20 via-slate-900 to-slate-900 border-red-500/30 hover:border-red-400'
-                : 'bg-slate-900/90 border-slate-800 hover:border-slate-700'
-            }`}
-          >
+          <React.Fragment key={player.id}>
+            {index === firstUnrankedIndex && (
+              <div className="col-span-full rounded-xl border border-slate-700 bg-slate-800/80 px-4 py-2 text-sm font-bold text-slate-300">
+                Unranked — چاوەڕێی یەکەم یاری
+              </div>
+            )}
+            <div
+              style={{ animationDelay: `${Math.min(index * 40, 400)}ms` }}
+              className={`animate-card-slide-in relative flex flex-col justify-between rounded-2xl p-4 transition-colors duration-200 border ${
+                isChampion
+                  ? 'bg-gradient-to-b from-amber-950/20 via-slate-900 to-slate-900 border-amber-500/30 sm:hover:border-amber-400 sm:hover:shadow-lg sm:hover:shadow-amber-500/10'
+                  : isDanger
+                  ? 'bg-gradient-to-b from-red-950/20 via-slate-900 to-slate-900 border-red-500/30 sm:hover:border-red-400'
+                  : 'bg-slate-900/90 border-slate-800 sm:hover:border-slate-700'
+              }`}
+            >
             {/* Top Card Bar: Rank & Rating */}
             <div className="flex items-center justify-between mb-3">
               
@@ -77,7 +86,7 @@ export const PlayerCardGrid: React.FC<PlayerCardGridProps> = ({
                       : 'bg-slate-800 text-slate-300'
                   }`}
                 >
-                  #{player.rank}
+                  {isUnranked ? '—' : `#${player.rank}`}
                 </span>
 
                 {isChampion && (
@@ -106,24 +115,19 @@ export const PlayerCardGrid: React.FC<PlayerCardGridProps> = ({
               className="cursor-pointer mb-3 group"
             >
               <div className="flex items-center gap-3">
-                <div className={`w-12 h-12 rounded-xl flex items-center justify-center text-base font-black shrink-0 border overflow-hidden ${
+                <PlayerAvatar
+                  name={player.name}
+                  src={player.avatar}
+                  size={48}
+                  fallbackText={player.name.slice(0, 1)}
+                  className={`w-12 h-12 rounded-xl text-base font-black border ${
                   isChampion
                     ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
                     : isDanger
                     ? 'bg-red-500/20 text-red-300 border-red-500/40'
                     : 'bg-slate-800 text-slate-200 border-slate-700'
-                }`}>
-                  {player.avatar ? (
-                    <img 
-                      src={player.avatar} 
-                      alt={player.name} 
-                      className="w-full h-full object-cover"
-                      referrerPolicy="no-referrer"
-                    />
-                  ) : (
-                    player.name.slice(0, 1)
-                  )}
-                </div>
+                  }`}
+                />
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
@@ -133,6 +137,16 @@ export const PlayerCardGrid: React.FC<PlayerCardGridProps> = ({
                     {player.status === 'injured' && (
                       <span className="px-1.5 py-0.2 rounded text-[10px] bg-rose-950/80 text-rose-300 border border-rose-800/50">
                         🩹 پێکان
+                      </span>
+                    )}
+                    {isUnranked && (
+                      <span className="px-1.5 py-0.2 rounded text-[10px] bg-slate-800 text-slate-300 border border-slate-700">
+                        چاوەڕێی یەکەم یاری
+                      </span>
+                    )}
+                    {player.isTapiro && (
+                      <span className="px-1.5 py-0.2 rounded text-[10px] bg-orange-950 text-orange-300 border border-orange-800">
+                        🐗 بەرازی زێڕین
                       </span>
                     )}
                   </div>
@@ -168,11 +182,19 @@ export const PlayerCardGrid: React.FC<PlayerCardGridProps> = ({
               </div>
             </div>
 
-            {/* Score & Rating Bar */}
-            <div className="space-y-1 mb-3">
+            {/* Raw efficiency and attendance-adjusted ranking */}
+            <div className="space-y-1.5 mb-3">
               <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-400">نمرەی دادپەروەرانە (WPI):</span>
-                <span className="font-extrabold text-emerald-300 font-display">{player.fairScore}</span>
+                <span className="text-slate-400">WPIی خام:</span>
+                <span className="font-extrabold text-emerald-300 font-display">{player.wpi}</span>
+              </div>
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-slate-400">WPI بە پێی بەشداری:</span>
+                <span className="font-extrabold text-teal-300 font-display">{player.adjustedWpi}</span>
+              </div>
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-slate-400">ڕێژەی بردنەوە:</span>
+                <span className="font-extrabold text-emerald-300 font-display">{player.winRate}%</span>
               </div>
               <div className="w-full bg-slate-800 rounded-full h-1.5 overflow-hidden">
                 <div
@@ -235,9 +257,12 @@ export const PlayerCardGrid: React.FC<PlayerCardGridProps> = ({
               </button>
             )}
 
-          </div>
+            </div>
+          </React.Fragment>
         );
       })}
     </div>
   );
 };
+
+export const PlayerCardGrid = React.memo(PlayerCardGridComponent);

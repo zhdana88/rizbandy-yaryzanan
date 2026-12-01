@@ -15,6 +15,7 @@ import {
 import confetti from 'canvas-confetti';
 import { ComputedPlayerStats, MatchRecord } from '../types';
 import { getTodayISODate, formatLiveKurdishFullDate } from '../utils/dateHelper';
+import { formatSlashDate, parseDate } from '../utils/dateFormatter';
 
 interface MatchRecorderModalProps {
   isOpen: boolean;
@@ -41,7 +42,7 @@ export const MatchRecorderModal: React.FC<MatchRecorderModalProps> = ({
   const [teamAPlayerIds, setTeamAPlayerIds] = useState<string[]>([]);
   const [teamBPlayerIds, setTeamBPlayerIds] = useState<string[]>([]);
   const [matchDate, setMatchDate] = useState<string>(
-    new Date().toISOString().split('T')[0]
+    getTodayISODate()
   );
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
@@ -88,6 +89,10 @@ export const MatchRecorderModal: React.FC<MatchRecorderModalProps> = ({
     e.preventDefault();
     if (teamAPlayerIds.length === 0 || teamBPlayerIds.length === 0) {
       setError('تکایە یاریزان بۆ هەردوو تیپەکە دیاری بکە');
+      return;
+    }
+    if (!matchDate || Number.isNaN(parseDate(matchDate).getTime())) {
+      setError('تکایە بەروارێکی دروست بۆ یارییەکە دیاری بکە');
       return;
     }
 
@@ -343,6 +348,7 @@ export const MatchRecorderModal: React.FC<MatchRecorderModalProps> = ({
                 </div>
                 <input
                   type="date"
+                  required
                   value={matchDate}
                   onChange={(e) => setMatchDate(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-slate-200 text-sm focus:border-emerald-500 focus:outline-none"
@@ -402,7 +408,7 @@ export const MatchRecorderModal: React.FC<MatchRecorderModalProps> = ({
                   <div className="flex items-center justify-between text-slate-400 border-b border-slate-800/60 pb-2">
                     <span className="flex items-center gap-1 font-semibold text-slate-300">
                       <Calendar className="w-3.5 h-3.5 text-emerald-400" />
-                      {m.date}
+                      <span dir="ltr">{formatSlashDate(m.date)}</span>
                     </span>
                     {m.notes && <span className="text-slate-500">{m.notes}</span>}
                   </div>

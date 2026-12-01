@@ -30,8 +30,9 @@ export function analyzeTeam(
   allPlayers: ComputedPlayerStats[]
 ): TeamStatsAnalysis {
   const playerMap = new Map(allPlayers.map((p) => [p.id, p]));
-  const validPlayers = playerIds
-    .map((id) => (id ? playerMap.get(id) : null))
+  const uniquePlayerIds = [...new Set(playerIds.filter((id): id is string => Boolean(id)))];
+  const validPlayers = uniquePlayerIds
+    .map((id) => playerMap.get(id) ?? null)
     .filter((p): p is ComputedPlayerStats => Boolean(p));
 
   if (validPlayers.length === 0) {
@@ -95,7 +96,8 @@ export function evaluateMatchBalance(
 ): MatchBalanceResult {
   // Only evaluate starters for dynamic pitch match balance (or all assigned)
   const startersA = teamA.starterIds;
-  const startersB = teamB.starterIds;
+  const teamAIds = new Set(startersA.filter((id): id is string => Boolean(id)));
+  const startersB = teamB.starterIds.filter((id) => !id || !teamAIds.has(id));
 
   const statsA = analyzeTeam(startersA, allPlayers);
   const statsB = analyzeTeam(startersB, allPlayers);
@@ -111,11 +113,20 @@ export function evaluateMatchBalance(
   }
 
   const diff = Math.abs(percentageA - 50);
-  const balanceIndex = Math.max(0, Number((100 - diff * 2.5).toFixed(0)));
+  const balanceIndex = statsA.playerCount > 0 && statsB.playerCount > 0
+    ? Math.max(0, Number((100 - diff * 2.5).toFixed(0)))
+    : 0;
 
   let verdict: MatchBalanceResult['verdict'];
 
-  if (balanceIndex >= 96) {
+  if (statsA.playerCount === 0 || statsB.playerCount === 0) {
+    verdict = {
+      status: 'unbalanced',
+      title: 'یاریزان بۆ هەردوو تیم دیاری بکە',
+      message: 'بۆ هەڵسەنگاندنی هاوسەنگی، لانیکەم یاریزانێک لە هەر تیمێکدا دیاری بکە.',
+      color: 'text-rose-700 bg-rose-50 border-rose-300',
+    };
+  } else if (balanceIndex >= 96) {
     verdict = {
       status: 'perfect',
       title: 'هاوسەنگی تەواو (٥٠٪ - ٥٠٪)',
@@ -171,7 +182,10 @@ export function autoBalanceTeams(
   startersB: string[];
   subsB: string[];
 } {
-  const neededPerTeam = 6 + subCount;
+  const normalizedSubCount = Number.isFinite(subCount)
+    ? Math.max(0, Math.min(4, Math.trunc(subCount)))
+    : 2;
+  const neededPerTeam = 6 + normalizedSubCount;
   const totalNeeded = neededPerTeam * 2;
 
   // Take top players available
@@ -199,6 +213,8 @@ export function autoBalanceTeams(
         teamB.push(p);
       } else if (teamB.length >= neededPerTeam) {
         teamA.push(p);
+      } else if (sumA === sumB) {
+        (teamA.length <= teamB.length ? teamA : teamB).push(p);
       } else if (sumA <= sumB) {
         teamA.push(p);
       } else {
@@ -226,10 +242,10 @@ export function autoBalanceTeams(
 
   // Separate starters and subs
   const startersA = teamA.slice(0, 6).map((p) => p.id);
-  const subsA = teamA.slice(6, 6 + subCount).map((p) => p.id);
+  const subsA = teamA.slice(6, 6 + normalizedSubCount).map((p) => p.id);
 
   const startersB = teamB.slice(0, 6).map((p) => p.id);
-  const subsB = teamB.slice(6, 6 + subCount).map((p) => p.id);
+  const subsB = teamB.slice(6, 6 + normalizedSubCount).map((p) => p.id);
 
   return {
     startersA,

@@ -66,7 +66,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
     }
   };
 
-  const isChampion = player.rank <= 2;
+  const isChampion = player.mvpRank > 0 && player.mvpRank <= 2;
   const isDanger = player.tier === 'danger';
 
   // Win, Draw, Loss percentage calculation
@@ -172,8 +172,8 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
 
             <div className="bg-slate-950 p-3.5 rounded-2xl border border-slate-800/80 text-center">
               <div className="text-xs text-slate-400 mb-1">نمرەی WPI</div>
-              <div className="text-2xl font-black text-white font-display">{player.fairScore}</div>
-              <div className="text-[10px] text-emerald-400 mt-0.5">بە بۆنۆسی +{config.bonusFactor}</div>
+              <div className="text-2xl font-black text-white font-display">{player.wpi}</div>
+              <div className="text-[10px] text-emerald-400 mt-0.5">Adjusted WPI: {player.adjustedWpi}</div>
             </div>
 
             <div className="bg-slate-950 p-3.5 rounded-2xl border border-slate-800/80 text-center">

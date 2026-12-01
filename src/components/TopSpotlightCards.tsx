@@ -8,7 +8,7 @@ interface TopSpotlightCardsProps {
   onSelectPlayer: (player: ComputedPlayerStats) => void;
 }
 
-export const TopSpotlightCards: React.FC<TopSpotlightCardsProps> = ({
+const TopSpotlightCardsComponent: React.FC<TopSpotlightCardsProps> = ({
   topPlayers,
   onSelectPlayer,
 }) => {
@@ -18,16 +18,16 @@ export const TopSpotlightCards: React.FC<TopSpotlightCardsProps> = ({
   if (!champ1) return null;
 
   return (
-    <div className="mb-8">
+    <div className="mb-8 touch-pan-y-zoom">
       {/* Section Header */}
-      <div className="flex items-center justify-between mb-4">
-        <div className="flex items-center gap-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div className="flex min-w-0 items-center gap-2.5">
           <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center shadow-xs">
             <Trophy className="w-5 h-5" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-base font-black text-slate-900">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-sm sm:text-base font-black text-slate-900">
                 پێشەنگەکانی هەفتە (Top 1 & Top 2 Spotlight)
               </h2>
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300">
@@ -48,35 +48,35 @@ export const TopSpotlightCards: React.FC<TopSpotlightCardsProps> = ({
         {champ1 && (
           <div 
             onClick={() => onSelectPlayer(champ1)}
-            className="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-amber-50/90 via-white to-yellow-50/60 border-2 border-amber-300 hover:border-amber-400 p-5 shadow-xs hover:shadow-md transition-all duration-300 hover:-translate-y-0.5 cursor-pointer"
+            className="group relative min-w-0 overflow-hidden rounded-3xl bg-gradient-to-br from-amber-50/90 via-white to-yellow-50/60 border-2 border-amber-300 sm:hover:border-amber-400 p-3.5 sm:p-5 shadow-xs sm:hover:shadow-md transition-colors duration-200 cursor-pointer"
           >
             {/* Ambient Gold Glow Corner */}
             <div className="absolute top-0 right-0 w-32 h-32 bg-amber-300/15 rounded-full blur-2xl pointer-events-none" />
 
             {/* Top Row: Crown Tag & WPI Score */}
-            <div className="flex items-center justify-between mb-3 relative z-10">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3 relative z-10">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 font-black text-xs shadow-xs">
                   <Crown className="w-3.5 h-3.5 fill-slate-950" />
                   <span>تۆپ ٠١ • ئەستێرەی زێڕین</span>
                 </span>
                 <span className="flex items-center gap-1 text-[11px] font-bold text-amber-700">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-500 animate-pulse" />
+                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
                   <span>ڕیزبەندی #1</span>
                 </span>
               </div>
 
               <div className="text-left bg-white px-3 py-1 rounded-xl border border-amber-200 shadow-2xs">
-                <span className="text-[10px] text-amber-700 font-bold block">نمرەی WPI</span>
+                <span className="text-[10px] text-amber-700 font-bold block">WPIی خام</span>
                 <span className="text-xl font-black text-amber-800 font-display">
-                  {champ1.fairScore}
+                  {champ1.wpi}
                 </span>
               </div>
             </div>
 
             {/* Main Player Info with Ballon d'Or Trophy Showcase */}
-            <div className="flex items-center justify-between gap-3 my-3 relative z-10">
-              <div className="flex items-center gap-3.5 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 my-3 relative z-10">
+              <div className="flex flex-1 items-center gap-2 sm:gap-3.5 min-w-0">
                 
                 {/* Player Avatar */}
                 <div className="relative shrink-0">
@@ -112,14 +112,16 @@ export const TopSpotlightCards: React.FC<TopSpotlightCardsProps> = ({
                     <span className="text-amber-700 font-extrabold">{champ1.totalPoints} خاڵ</span>
                     <span>•</span>
                     <span className="text-emerald-700 font-extrabold">{champ1.winRate}% بردنەوە</span>
+                    <span>•</span>
+                    <span className="text-teal-700 font-extrabold">Adjusted WPI: {champ1.adjustedWpi}</span>
                   </div>
                 </div>
 
               </div>
 
               {/* Dedicated Ballon d'Or Trophy Display */}
-              <div className="shrink-0 flex flex-col items-center justify-center bg-amber-100/60 hover:bg-amber-100/90 border border-amber-300/80 rounded-2xl px-2.5 py-1.5 shadow-2xs transition group-hover:scale-105">
-                <BallonDorTrophy size={48} />
+              <div className="shrink-0 flex flex-col items-center justify-center bg-amber-100/60 hover:bg-amber-100/90 border border-amber-300/80 rounded-2xl px-2 py-1.5 shadow-2xs transition group-hover:scale-105">
+                <BallonDorTrophy size={40} />
                 <span className="text-[9px] font-black text-amber-900 mt-0.5 tracking-tight flex items-center gap-0.5">
                   <Award className="w-2.5 h-2.5 text-amber-600" />
                   <span>باڵۆن دۆر ⚽</span>
@@ -128,7 +130,7 @@ export const TopSpotlightCards: React.FC<TopSpotlightCardsProps> = ({
             </div>
 
             {/* 4 Stats Pills */}
-            <div className="grid grid-cols-4 gap-2 pt-3 border-t border-amber-200/80 text-center relative z-10">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 border-t border-amber-200/80 text-center relative z-10">
               <div className="bg-white rounded-xl py-1.5 px-1 border border-slate-200 shadow-2xs">
                 <div className="text-[10px] text-slate-500 font-bold">یارییەکان</div>
                 <div className="text-xs font-black text-slate-900 font-display">{champ1.totalMatches}</div>
@@ -154,13 +156,13 @@ export const TopSpotlightCards: React.FC<TopSpotlightCardsProps> = ({
         {champ2 && (
           <div 
             onClick={() => onSelectPlayer(champ2)}
-            className="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-50/90 via-white to-teal-50/50 border-2 border-emerald-300 hover:border-emerald-400 p-5 shadow-xs hover:shadow-md transition-all duration-300 hover:-translate-y-0.5 cursor-pointer"
+            className="group relative min-w-0 overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-50/90 via-white to-teal-50/50 border-2 border-emerald-300 sm:hover:border-emerald-400 p-3.5 sm:p-5 shadow-xs sm:hover:shadow-md transition-colors duration-200 cursor-pointer"
           >
             {/* Ambient Emerald Glow Corner */}
             <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-300/15 rounded-full blur-2xl pointer-events-none" />
 
             {/* Top Row: Silver Tag & WPI Score */}
-            <div className="flex items-center justify-between mb-3 relative z-10">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3 relative z-10">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-gradient-to-r from-emerald-600 to-teal-500 text-white font-black text-xs shadow-xs">
                   <ShieldCheck className="w-3.5 h-3.5" />
@@ -173,16 +175,16 @@ export const TopSpotlightCards: React.FC<TopSpotlightCardsProps> = ({
               </div>
 
               <div className="text-left bg-white px-3 py-1 rounded-xl border border-emerald-200 shadow-2xs">
-                <span className="text-[10px] text-emerald-700 font-bold block">نمرەی WPI</span>
+                <span className="text-[10px] text-emerald-700 font-bold block">WPIی خام</span>
                 <span className="text-xl font-black text-emerald-800 font-display">
-                  {champ2.fairScore}
+                  {champ2.wpi}
                 </span>
               </div>
             </div>
 
             {/* Main Player Info */}
-            <div className="flex items-center justify-between gap-3 my-3 relative z-10">
-              <div className="flex items-center gap-3.5 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 my-3 relative z-10">
+              <div className="flex flex-1 items-center gap-2 sm:gap-3.5 min-w-0">
                 
                 {/* Player Avatar */}
                 <div className="relative shrink-0">
@@ -218,14 +220,16 @@ export const TopSpotlightCards: React.FC<TopSpotlightCardsProps> = ({
                     <span className="text-amber-700 font-extrabold">{champ2.totalPoints} خاڵ</span>
                     <span>•</span>
                     <span className="text-emerald-700 font-extrabold">{champ2.winRate}% بردنەوە</span>
+                    <span>•</span>
+                    <span className="text-teal-700 font-extrabold">Adjusted WPI: {champ2.adjustedWpi}</span>
                   </div>
                 </div>
 
               </div>
 
               {/* Silver Star Trophy Showcase */}
-              <div className="shrink-0 flex flex-col items-center justify-center bg-emerald-100/60 hover:bg-emerald-100/90 border border-emerald-300/80 rounded-2xl px-2.5 py-1.5 shadow-2xs transition group-hover:scale-105">
-                <SilverStarTrophy size={46} />
+              <div className="shrink-0 flex flex-col items-center justify-center bg-emerald-100/60 hover:bg-emerald-100/90 border border-emerald-300/80 rounded-2xl px-2 py-1.5 shadow-2xs transition group-hover:scale-105">
+                <SilverStarTrophy size={40} />
                 <span className="text-[9px] font-black text-emerald-900 mt-0.5 tracking-tight flex items-center gap-0.5">
                   <ShieldCheck className="w-2.5 h-2.5 text-emerald-700" />
                   <span>ئەستێرەی زیوین ⭐</span>
@@ -234,7 +238,7 @@ export const TopSpotlightCards: React.FC<TopSpotlightCardsProps> = ({
             </div>
 
             {/* 4 Stats Pills */}
-            <div className="grid grid-cols-4 gap-2 pt-3 border-t border-emerald-200/80 text-center relative z-10">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 border-t border-emerald-200/80 text-center relative z-10">
               <div className="bg-white rounded-xl py-1.5 px-1 border border-slate-200 shadow-2xs">
                 <div className="text-[10px] text-slate-500 font-bold">یارییەکان</div>
                 <div className="text-xs font-black text-slate-900 font-display">{champ2.totalMatches}</div>
@@ -260,4 +264,6 @@ export const TopSpotlightCards: React.FC<TopSpotlightCardsProps> = ({
     </div>
   );
 };
+
+export const TopSpotlightCards = React.memo(TopSpotlightCardsComponent);
 

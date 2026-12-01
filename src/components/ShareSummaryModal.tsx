@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { X, Trophy, Share2, Copy, Check, Printer, Sparkles, Home } from 'lucide-react';
 import { ComputedPlayerStats, RankingConfig } from '../types';
 import { formatLiveKurdishFullDate, getTodayISODate } from '../utils/dateHelper';
+import { formatIsolatedIsoDate } from '../utils/dateFormatter';
 
 interface ShareSummaryModalProps {
   isOpen: boolean;
@@ -36,7 +37,7 @@ export const ShareSummaryModal: React.FC<ShareSummaryModalProps> = ({
   const generateShareText = () => {
     const today = getTodayISODate();
     let text = `🏆 خشتەی ریزبەندی دادپەروەرانەی تۆپی پێ 🏆\n`;
-    text += `سیستەمی WPI • بەروار: ${today} (${formatLiveKurdishFullDate(today)})\n\n`;
+    text += `سیستەمی WPI • بەروار: ${formatIsolatedIsoDate(today)} (${formatLiveKurdishFullDate(today)})\n\n`;
     
     players.forEach((p) => {
       const medal = p.rank === 1 ? '🥇' : p.rank === 2 ? '🥈' : p.rank === 3 ? '🥉' : `${p.rank}.`;

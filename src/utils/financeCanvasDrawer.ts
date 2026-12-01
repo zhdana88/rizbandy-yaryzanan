@@ -1,7 +1,8 @@
 import { WeeklyFinanceSession, Player } from '../types';
-import { computeSessionSummary, formatCurrency, formatDisplayDate, isGoalkeeper } from './financeUtils';
+import { computeSessionSummary, formatCurrency, formatDisplayDate, getFinanceRecordStatus, isGoalkeeper } from './financeUtils';
 import { getDefaultAvatar } from './avatarHelper';
 import { formatLiveKurdishFullDate, getTodayISODate } from './dateHelper';
+import { formatIsolatedIsoDate } from './dateFormatter';
 
 // Helper to safely load an image with fallback
 function loadImageSafe(src: string): Promise<HTMLImageElement | null> {
@@ -339,13 +340,16 @@ export async function drawFinanceToCanvas(options: FinanceDrawerOptions): Promis
   // Subtitle
   ctx.fillStyle = isLight ? '#059669' : accentLight;
   ctx.font = 'bold 13px Vazirmatn, system-ui, sans-serif';
+  ctx.save();
+  ctx.direction = 'rtl';
   ctx.fillText(
     isMatrix
       ? 'خشتەی فەرمی حیساباتی دارایی ڕۆژانی سێشەممە (Weekly Tuesday Finance Matrix)'
-      : `پسوولەی حیساباتی دارایی هەفتانە • بەروار: ${session.date}`,
+      : `پسوولەی حیساباتی دارایی هەفتانە • بەروار: ${formatIsolatedIsoDate(session.date)}`,
     textStartX,
     currentY + 74
   );
+  ctx.restore();
 
   // System Badge
   ctx.fillStyle = textMuted;
@@ -508,7 +512,10 @@ export async function drawFinanceToCanvas(options: FinanceDrawerOptions): Promis
       ctx.textAlign = 'center';
       ctx.fillStyle = isLight ? '#047857' : '#34d399';
       ctx.font = 'bold 11px monospace';
+      ctx.save();
+      ctx.direction = 'ltr';
       ctx.fillText(formatDisplayDate(tDate), curColX + colDateW / 2, headerMidY - 7);
+      ctx.restore();
       ctx.fillStyle = textMuted;
       ctx.font = '10px Vazirmatn, sans-serif';
       ctx.fillText('سێشەممە', curColX + colDateW / 2, headerMidY + 10);
@@ -597,15 +604,21 @@ export async function drawFinanceToCanvas(options: FinanceDrawerOptions): Promis
       // 3. Tuesdays Matrix Cells
       matrixTuesdays.forEach((tDate) => {
         cellX -= colDateW;
-        const rec = sessionMap.get(tDate)?.records[p.id];
-        const status = rec?.status || (rec?.isExempt ? 'exempt' : rec?.attended ? 'attended' : 'absent');
-        const paid = rec ? Number(rec.paidAmount) || 0 : 0;
-        const isPaidFull = status === 'attended' && paid >= 5000;
+        const session = sessionMap.get(tDate);
+        const rec = session?.records[p.id];
+        const status = rec ? getFinanceRecordStatus(rec) : 'pending';
+        const paid = rec?.paidAmount ?? null;
+        const standardFee = session?.standardFeePerPlayer || 0;
+        const isPaidFull = status === 'attended' && paid !== null && standardFee > 0 && paid >= standardFee;
         const isExempt = status === 'exempt';
         const isAbsent = status === 'absent';
 
         ctx.textAlign = 'center';
-        if (isExempt) {
+        if (session?.isCancelled) {
+          ctx.fillStyle = absentColor;
+          ctx.font = '10px Vazirmatn, sans-serif';
+          ctx.fillText('هەڵوەشاوە', cellX + colDateW / 2, rowMidY);
+        } else if (isExempt) {
           ctx.fillStyle = exemptColor;
           ctx.font = 'bold 11px Vazirmatn, sans-serif';
           ctx.fillText('بەخشراو 🧤', cellX + colDateW / 2, rowMidY);
@@ -613,6 +626,14 @@ export async function drawFinanceToCanvas(options: FinanceDrawerOptions): Promis
           ctx.fillStyle = absentColor;
           ctx.font = '11px Vazirmatn, sans-serif';
           ctx.fillText('نەهاتووە', cellX + colDateW / 2, rowMidY);
+        } else if (status === 'pending') {
+          ctx.fillStyle = textMuted;
+          ctx.font = '10px Vazirmatn, sans-serif';
+          ctx.fillText('بەتاڵ', cellX + colDateW / 2, rowMidY);
+        } else if (paid === null) {
+          ctx.fillStyle = textMuted;
+          ctx.font = '10px Vazirmatn, sans-serif';
+          ctx.fillText('چاوەڕوانی تۆمار', cellX + colDateW / 2, rowMidY);
         } else if (isPaidFull) {
           ctx.fillStyle = paidColor;
           ctx.font = 'bold 11px monospace';
@@ -620,7 +641,7 @@ export async function drawFinanceToCanvas(options: FinanceDrawerOptions): Promis
         } else {
           ctx.fillStyle = debtColor;
           ctx.font = 'bold 11px monospace';
-          ctx.fillText(paid > 0 ? paid.toLocaleString('en-US') : '0', cellX + colDateW / 2, rowMidY);
+          ctx.fillText(paid.toLocaleString('en-US'), cellX + colDateW / 2, rowMidY);
         }
       });
 
@@ -745,9 +766,9 @@ export async function drawFinanceToCanvas(options: FinanceDrawerOptions): Promis
     let rowY = currentY + tableHeaderHeight;
     players.forEach((p, pIdx) => {
       const rec = session.records[p.id];
-      const status = rec?.status || (rec?.isExempt ? 'exempt' : rec?.attended ? 'attended' : 'absent');
-      const paid = rec ? rec.paidAmount : 0;
-      const debt = rec ? rec.currentDebt : 0;
+      const status = session.isCancelled ? 'cancelled' : rec ? getFinanceRecordStatus(rec) : 'pending';
+      const paid = rec?.paidAmount ?? null;
+      const debt = session.isCancelled ? 0 : rec ? rec.currentDebt : 0;
       const isGK = isGoalkeeper(p);
       const rowMidY = rowY + rowHeight / 2;
 
@@ -805,35 +826,52 @@ export async function drawFinanceToCanvas(options: FinanceDrawerOptions): Promis
         ctx.fillStyle = exemptColor;
         ctx.font = 'bold 11px Vazirmatn, sans-serif';
         ctx.fillText('بەخشراو 🧤', cellX + colStatusW / 2, rowMidY);
+      } else if (status === 'cancelled') {
+        ctx.fillStyle = absentColor;
+        ctx.font = 'bold 10px Vazirmatn, sans-serif';
+        ctx.fillText('هەفتەی بێ یاری', cellX + colStatusW / 2, rowMidY);
       } else if (status === 'attended') {
         ctx.fillStyle = isLight ? '#047857' : '#10b981';
         ctx.font = 'bold 11px Vazirmatn, sans-serif';
         ctx.fillText('هاتووە ✓', cellX + colStatusW / 2, rowMidY);
       } else {
-        ctx.fillStyle = absentColor;
+        ctx.fillStyle = status === 'pending' ? textMuted : absentColor;
         ctx.font = '11px Vazirmatn, sans-serif';
-        ctx.fillText('نەهاتووە ✗', cellX + colStatusW / 2, rowMidY);
+        ctx.fillText(status === 'pending' ? 'بەتاڵ' : 'نەهاتووە ✗', cellX + colStatusW / 2, rowMidY);
       }
 
       // Paid
       cellX -= colPaidW;
       ctx.textAlign = 'center';
-      ctx.fillStyle = paidColor;
+      ctx.fillStyle = paid === null ? textMuted : paidColor;
       ctx.font = 'bold 12px monospace';
-      ctx.fillText(status === 'exempt' ? '٠ د.ع' : status === 'absent' ? '٠ د.ع' : formatCurrency(paid), cellX + colPaidW / 2, rowMidY);
+      ctx.fillText(
+        status === 'cancelled' ? '٠ د.ع'
+          : status === 'pending' || (status === 'attended' && paid === null) ? 'بەتاڵ'
+          : status === 'exempt' || status === 'absent' ? '٠ د.ع'
+          : formatCurrency(paid ?? 0),
+        cellX + colPaidW / 2,
+        rowMidY,
+      );
 
       // Debt
       cellX -= colDebtW;
       ctx.textAlign = 'center';
       ctx.fillStyle = debt > 0 ? debtColor : (isLight ? '#047857' : '#10b981');
       ctx.font = 'bold 12px monospace';
-      ctx.fillText(debt > 0 ? formatCurrency(debt) : '0', cellX + colDebtW / 2, rowMidY);
+      ctx.fillText(status === 'pending' || (status === 'attended' && paid === null) ? 'بەتاڵ' : debt > 0 ? formatCurrency(debt) : '0', cellX + colDebtW / 2, rowMidY);
 
       // Action / Final Status
       cellX -= colActionW;
       ctx.textAlign = 'center';
       ctx.font = 'bold 11px Vazirmatn, sans-serif';
-      if (status === 'exempt') {
+      if (status === 'cancelled') {
+        ctx.fillStyle = absentColor;
+        ctx.fillText('هەڵوەشاوە', cellX + colActionW / 2, rowMidY);
+      } else if (status === 'pending') {
+        ctx.fillStyle = textMuted;
+        ctx.fillText('چاوەڕوانی تۆمار', cellX + colActionW / 2, rowMidY);
+      } else if (status === 'exempt') {
         ctx.fillStyle = exemptColor;
         ctx.fillText('بەخشراو', cellX + colActionW / 2, rowMidY);
       } else if (status === 'absent') {
@@ -887,7 +925,10 @@ export async function drawFinanceToCanvas(options: FinanceDrawerOptions): Promis
   const todayIso = getTodayISODate();
   ctx.textAlign = 'left';
   ctx.font = '11px Vazirmatn, sans-serif';
-  ctx.fillText(`بەرواری دەرهێنان: ${todayIso} (${formatLiveKurdishFullDate(todayIso)})`, tableX + 10, currentY + 22);
+  ctx.save();
+  ctx.direction = 'rtl';
+  ctx.fillText(`بەرواری دەرهێنان: ${formatIsolatedIsoDate(todayIso)} (${formatLiveKurdishFullDate(todayIso)})`, tableX + 10, currentY + 22);
+  ctx.restore();
 
   return canvas;
 }

@@ -13,7 +13,7 @@ interface InjuredPlayersCardProps {
   onDeletePlayer: (id: string, name: string) => void;
 }
 
-export const InjuredPlayersCard: React.FC<InjuredPlayersCardProps> = ({
+const InjuredPlayersCardComponent: React.FC<InjuredPlayersCardProps> = ({
   injuredPlayers,
   config,
   isAdmin,
@@ -45,14 +45,14 @@ export const InjuredPlayersCard: React.FC<InjuredPlayersCardProps> = ({
           <div>
             <div className="flex items-center gap-2">
               <h3 className="text-sm sm:text-base font-black text-slate-800">
-                یاریزانانی پێکراو (لە ڕیزبەندی سەرەکی دەرهێنراون)
+                یاریزانانی پێکراو
               </h3>
               <span className="px-2 py-0.5 rounded-full text-xs font-black bg-rose-600 text-white">
                 {injuredPlayers.length} یاریزان
               </span>
             </div>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              ئەم یاریزانانە لە خشتەی ڕیزبەندی دەرکراون. هەر کات لە پێکان چاکبوونەوە، کلیک لەسەر «گەڕانەوە بۆ خول» بکە تا بگەڕێنەوە ڕیزبەندی.
+              ئەم یاریزانانە لە خشتەی ڕیزبەندی و خەڵاتەکانیشدا هەژمار دەکرێن. هەر کات چاکبوونەوە، کلیک لەسەر «گەڕانەوە بۆ خول» بکە.
             </p>
           </div>
         </div>
@@ -65,6 +65,9 @@ export const InjuredPlayersCard: React.FC<InjuredPlayersCardProps> = ({
           const fullComputed: ComputedPlayerStats = {
             ...computed,
             rank: 0,
+            mvpRank: 0,
+            bottomFairRank: 0,
+            isTapiro: false,
             tier: 'danger',
           };
 
@@ -154,3 +157,5 @@ export const InjuredPlayersCard: React.FC<InjuredPlayersCardProps> = ({
     </div>
   );
 };
+
+export const InjuredPlayersCard = React.memo(InjuredPlayersCardComponent);

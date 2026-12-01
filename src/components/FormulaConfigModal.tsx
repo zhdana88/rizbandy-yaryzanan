@@ -163,7 +163,7 @@ export const FormulaConfigModal: React.FC<FormulaConfigModalProps> = ({
           </div>
 
           {/* Points Rules */}
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div className="bg-slate-950 p-3 rounded-xl border border-slate-800 text-center">
               <div className="text-emerald-400 font-bold mb-1">خاڵی بردنەوە</div>
               <div className="text-lg font-black text-white font-display">٣ خاڵ</div>

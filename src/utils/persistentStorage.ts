@@ -20,6 +20,7 @@ export const THEME_STORAGE_KEY = 'fair_football_theme_v1';
 export const HISTORY_STORAGE_KEY = 'fair_football_matches_v1';
 export const FINANCE_STORAGE_KEY = 'fair_football_finance_v1';
 export const LINEUP_STORAGE_KEY = 'fair_football_lineup_6v6_v1';
+export const LINEUP_STORAGE_EVENT = 'app_lineup_state_saved';
 
 export const DEFAULT_THEME: ThemeConfig = {
   themeColor: 'emerald',
@@ -40,6 +41,111 @@ export interface FullAppState {
   matchHistory: MatchRecord[];
   financeSessions: WeeklyFinanceSession[];
   lineup: LineupMatchState | null;
+}
+
+function hasValidLineupStructure(value: unknown): value is LineupMatchState {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const lineup = value as Record<string, unknown>;
+  if (
+    typeof lineup.id !== 'string' ||
+    typeof lineup.title !== 'string' ||
+    typeof lineup.date !== 'string' ||
+    typeof lineup.subCount !== 'number' ||
+    !Number.isInteger(lineup.subCount) ||
+    lineup.subCount < 0 ||
+    lineup.subCount > 4
+  ) return false;
+
+  const validFormations = ['1-2-2-1', '1-3-1-1', '1-2-1-2', '2-2-1', '1-3-2', '1-1-3-1', '1-2-3', '1-1-2-2'];
+  const validColors = ['yellow', 'blue', 'red', 'emerald', 'white', 'black', 'purple', 'orange', 'cyan'];
+  const isValidTeam = (team: unknown): boolean => {
+    if (!team || typeof team !== 'object' || Array.isArray(team)) return false;
+    const candidate = team as Record<string, unknown>;
+    const isValidIds = (ids: unknown, length: number) =>
+      Array.isArray(ids) &&
+      ids.length === length &&
+      ids.every((id) => id === null || typeof id === 'string');
+
+    return (
+      typeof candidate.name === 'string' &&
+      typeof candidate.color === 'string' &&
+      validColors.includes(candidate.color) &&
+      typeof candidate.formation === 'string' &&
+      validFormations.includes(candidate.formation) &&
+      isValidIds(candidate.starterIds, 6) &&
+      isValidIds(candidate.substituteIds, Number(lineup.subCount)) &&
+      (candidate.customPositions === undefined ||
+        (Array.isArray(candidate.customPositions) &&
+          candidate.customPositions.every((position) => {
+            if (!position || typeof position !== 'object' || Array.isArray(position)) return false;
+            const point = position as Record<string, unknown>;
+            return typeof point.x === 'number' && Number.isFinite(point.x) &&
+              typeof point.y === 'number' && Number.isFinite(point.y) &&
+              typeof point.label === 'string' &&
+              ['GK', 'DEF', 'MID', 'FWD'].includes(String(point.role));
+          })))
+    );
+  };
+
+  if (!isValidTeam(lineup.teamA) || !isValidTeam(lineup.teamB)) return false;
+  return true;
+}
+
+export function normalizeLineupMatchState(value: unknown): LineupMatchState | null {
+  if (!hasValidLineupStructure(value)) return null;
+
+  const lineup: LineupMatchState = {
+    ...value,
+    teamA: {
+      ...value.teamA,
+      starterIds: [...value.teamA.starterIds],
+      substituteIds: [...value.teamA.substituteIds],
+    },
+    teamB: {
+      ...value.teamB,
+      starterIds: [...value.teamB.starterIds],
+      substituteIds: [...value.teamB.substituteIds],
+    },
+  };
+  const seenPlayerIds = new Set<string>();
+  let removedDuplicate = false;
+  const idGroups = [
+    lineup.teamA.starterIds,
+    lineup.teamA.substituteIds,
+    lineup.teamB.starterIds,
+    lineup.teamB.substituteIds,
+  ];
+
+  for (const ids of idGroups) {
+    ids.forEach((id, index) => {
+      if (id === null) return;
+      if (seenPlayerIds.has(id)) {
+        ids[index] = null;
+        removedDuplicate = true;
+      } else {
+        seenPlayerIds.add(id);
+      }
+    });
+  }
+
+  if (removedDuplicate) {
+    console.warn('[PersistentStorage] Removed duplicate player assignments from saved lineup data.');
+  }
+
+  return lineup;
+}
+
+export function isValidLineupMatchState(value: unknown): value is LineupMatchState {
+  if (!hasValidLineupStructure(value)) return false;
+  const teamA = value.teamA;
+  const teamB = value.teamB;
+  const assignedIds = [
+    ...teamA.starterIds,
+    ...teamA.substituteIds,
+    ...teamB.starterIds,
+    ...teamB.substituteIds,
+  ].filter((id): id is string => id !== null);
+  return new Set(assignedIds).size === assignedIds.length;
 }
 
 /**
@@ -78,7 +184,7 @@ function safeSetJSON(key: string, value: unknown): boolean {
 export function loadFullAppState(): FullAppState {
   // 1. Try unified master state first
   const master = safeGetJSON<FullAppState>(GLOBAL_APP_STATE_KEY);
-  if (master && Array.isArray(master.players) && master.players.length > 0) {
+  if (master && Array.isArray(master.players)) {
     return {
       version: master.version || '1.0',
       lastSavedAt: master.lastSavedAt || new Date().toISOString(),
@@ -87,7 +193,7 @@ export function loadFullAppState(): FullAppState {
       themeConfig: master.themeConfig ? { ...DEFAULT_THEME, ...master.themeConfig } : DEFAULT_THEME,
       matchHistory: Array.isArray(master.matchHistory) ? master.matchHistory : [],
       financeSessions: Array.isArray(master.financeSessions) ? master.financeSessions : [],
-      lineup: master.lineup || null,
+      lineup: normalizeLineupMatchState(master.lineup),
     };
   }
 
@@ -99,7 +205,7 @@ export function loadFullAppState(): FullAppState {
   const modularFinance = safeGetJSON<WeeklyFinanceSession[]>(FINANCE_STORAGE_KEY);
   const modularLineup = safeGetJSON<LineupMatchState>(LINEUP_STORAGE_KEY);
 
-  const hasModularData = Array.isArray(modularPlayers) && modularPlayers.length > 0;
+  const hasModularData = Array.isArray(modularPlayers);
 
   const resolvedPlayers = hasModularData
     ? ensurePlayerAvatars(modularPlayers)
@@ -115,7 +221,7 @@ export function loadFullAppState(): FullAppState {
 
   const resolvedHistory = Array.isArray(modularHistory) ? modularHistory : [];
   const resolvedFinance = Array.isArray(modularFinance) ? modularFinance : [];
-  const resolvedLineup = modularLineup || null;
+  const resolvedLineup = normalizeLineupMatchState(modularLineup);
 
   const state: FullAppState = {
     version: '1.0',
@@ -170,6 +276,9 @@ export function saveFullAppState(partialState: Partial<FullAppState>): void {
 
   // Dispatch event for UI reactivity
   try {
+    if (partialState.lineup !== undefined) {
+      window.dispatchEvent(new CustomEvent(LINEUP_STORAGE_EVENT, { detail: nextState.lineup }));
+    }
     window.dispatchEvent(new CustomEvent('app_state_saved', { detail: nextState }));
   } catch (e) {
     // Ignore event dispatch failure in non-browser envs

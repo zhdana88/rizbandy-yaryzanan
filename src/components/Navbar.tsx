@@ -109,7 +109,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm transition-all">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="max-w-7xl mx-auto min-w-0 px-3 sm:px-6 lg:px-8">
         <div className="flex flex-col md:flex-row md:items-center justify-between py-3 gap-3">
           
           {/* Logo & Main Title */}
@@ -135,9 +135,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </span>
               </div>
 
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <h1 className="text-lg sm:text-xl font-black tracking-tight text-slate-900 flex items-center gap-2">
+                  <h1 className="min-w-0 break-words text-base sm:text-xl font-black tracking-tight text-slate-900 flex items-center gap-2">
                     {themeConfig.leagueTitle || 'ڕێزبەندی Rizbandy'}
                   </h1>
                   <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
@@ -173,13 +173,13 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           {/* Controls: Search, View Mode, Actions & Admin Switch */}
-          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+          <div className="min-w-0 flex flex-wrap items-center gap-2 sm:gap-2.5">
             
             {/* Primary Nav Switcher (Standings vs 6v6 Lineup vs Weekly Finance) */}
-            <div className="bg-slate-100/90 p-1 rounded-2xl border border-slate-200/80 flex items-center gap-1 shadow-2xs">
+            <div className="w-full sm:w-auto bg-slate-100/90 p-1 rounded-2xl border border-slate-200/80 flex flex-wrap items-center gap-1 shadow-2xs">
               <button
                 onClick={() => setActiveTab('standings')}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 ${
+                className={`min-w-0 flex-1 sm:flex-none justify-center px-2 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-black transition-all flex items-center gap-1.5 ${
                   activeTab === 'standings'
                     ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
@@ -191,7 +191,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
               <button
                 onClick={() => setActiveTab('lineup')}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 ${
+                className={`min-w-0 flex-1 sm:flex-none justify-center px-2 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-black transition-all flex items-center gap-1.5 ${
                   activeTab === 'lineup'
                     ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
@@ -203,7 +203,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
               <button
                 onClick={() => setActiveTab('finance')}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 ${
+                className={`min-w-0 flex-1 sm:flex-none justify-center px-2 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-black transition-all flex items-center gap-1.5 ${
                   activeTab === 'finance'
                     ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
@@ -216,7 +216,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
             {/* Search Input (Only when on standings tab) */}
             {activeTab === 'standings' && (
-              <div className="relative flex-1 sm:flex-initial sm:w-40 lg:w-48">
+              <div className="relative w-full sm:flex-1 sm:w-40 lg:w-48">
                 <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                 <input
                   type="text"

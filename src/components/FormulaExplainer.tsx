@@ -100,6 +100,12 @@ export const FormulaExplainer: React.FC<FormulaExplainerProps> = ({
             <div className="bg-white p-2.5 rounded-lg font-mono text-[11px] text-emerald-800 font-bold border border-emerald-200 text-center select-all my-2 shadow-2xs">
               WPI = (BasePoints / (Matches × 3)) × 100 × (1 − 1 / √(Matches + 3))
             </div>
+            <div className="bg-white p-2.5 rounded-lg font-mono text-[11px] text-teal-800 font-bold border border-teal-200 text-center select-all my-2 shadow-2xs">
+              Adjusted WPI = WPI × min(1, √(Matches / 10))
+            </div>
+            <div className="bg-white p-2.5 rounded-lg font-mono text-[11px] text-orange-800 font-bold border border-orange-200 text-center select-all my-2 shadow-2xs">
+              Bottom score = (Matches × Win% + 10 × LeagueAvgWin%) / (Matches + 10)
+            </div>
 
             <ul className="space-y-1.5 text-slate-600 mt-2 font-medium">
               <li className="flex items-start gap-1.5">
@@ -109,6 +115,14 @@ export const FormulaExplainer: React.FC<FormulaExplainerProps> = ({
               <li className="flex items-start gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
                 <span><strong className="text-slate-900">کێشی متمانە:</strong> کەمتر یاری کراوە کێشی کەمتر دەگرێت؛ بە زیادبوونی یارییەکان کێشەکە بەرەو ١ دەچێت.</span>
+              </li>
+              <li className="flex items-start gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-teal-600 shrink-0 mt-0.5" />
+                <span><strong className="text-slate-900">کێشی بەشداری:</strong> تا ١٠ یاری کێشەکە بە شێوەیەکی نەرم دەگۆڕێت؛ یاریزانی بێ یاری ناڕیزێت و چاوەڕێی یەکەم یارییە.</span>
+              </li>
+              <li className="flex items-start gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-orange-600 shrink-0 mt-0.5" />
+                <span><strong className="text-slate-900">خەڵاتی خوارەوە:</strong> لەیاریزانی بێ یاری خەڵاتی بەرازی زێڕین نادرێت؛ نمرەی یاریزانانی چالاک بە تێکڕای خول هاوسەنگ دەکرێتەوە.</span>
               </li>
             </ul>
           </div>

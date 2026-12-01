@@ -1,4 +1,5 @@
 import type {SupabaseClient} from '@supabase/supabase-js';
+import {normalizeLineupMatchState} from '../utils/persistentStorage';
 import type {FullAppState} from '../utils/persistentStorage';
 import {isConfiguredAdminEmail} from './adminAccess';
 import type {Database, Json} from './supabase';
@@ -31,7 +32,11 @@ export function parseCloudAppState(value: unknown): FullAppState {
     throw new Error('The saved cloud app state has an invalid format.');
   }
 
-  return {...value, lineup: value.lineup ?? null};
+  const lineup = normalizeLineupMatchState(value.lineup);
+  if (value.lineup && !lineup) {
+    console.warn('[CloudState] Ignoring malformed lineup data while loading the shared app state.');
+  }
+  return {...value, lineup};
 }
 
 export function getCloudStateFingerprint(state: FullAppState): string {
@@ -104,15 +109,12 @@ export async function updateCloudAppState(
   await assertAdmin(client);
   const {data, error} = await client
     .from('app_state')
-    .update({state: toJson(state), updated_at: new Date().toISOString()})
-    .eq('id', APP_STATE_ID)
-    .select('id')
-    .maybeSingle();
+    .upsert(
+      {id: APP_STATE_ID, state: toJson(state), updated_at: new Date().toISOString()},
+      {onConflict: 'id'},
+    );
 
   if (error) throw error;
-  if (!data) {
-    throw new Error('Cloud state was not updated. Check admin access and database policies.');
-  }
 }
 
 export function subscribeToCloudAppState(

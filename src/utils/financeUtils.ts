@@ -1,19 +1,21 @@
-import { WeeklyFinanceSession, Player, PlayerFinanceRecord, ExpenseItem } from '../types';
+import { WeeklyFinanceSession, Player, PlayerFinanceRecord, PlayerAttendanceStatus, ExpenseItem } from '../types';
+import { formatKurdishDate as formatKurdishDateShared, formatSlashDate, isolateLtr } from './dateFormatter';
 
 // Format numbers in Kurdish/Arabic digits or standard localized format
 export const formatCurrency = (amount: number): string => {
-  return (amount || 0).toLocaleString('en-US') + ' دینار';
+  return (Number.isFinite(amount) ? amount : 0).toLocaleString('en-US') + ' دینار';
+};
+
+const nonNegativeAmount = (value: unknown): number => {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? Math.max(0, amount) : 0;
 };
 
 // Format date as DD/MM/YYYY (e.g. 11/08/2026)
 export const formatDisplayDate = (dateString: string): string => {
   if (!dateString) return '';
-  const parts = dateString.split('-');
-  if (parts.length !== 3) return dateString;
-  const yyyy = parts[0];
-  const mm = parts[1];
-  const dd = parts[2];
-  return `${dd}/${mm}/${yyyy}`;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateString)) return isolateLtr(dateString);
+  return formatSlashDate(dateString);
 };
 
 // Generate list of all Tuesdays for a given year (e.g. 2026) or month
@@ -85,27 +87,8 @@ export const KURDISH_MONTHS = [
 // Kurdish friendly date string with dynamic accurate day of week
 export const formatKurdishDate = (dateString: string): string => {
   if (!dateString) return '';
-  const parts = dateString.split('-');
-  if (parts.length !== 3) return dateString;
-
-  const yyyy = parseInt(parts[0], 10);
-  const mm = parseInt(parts[1], 10) - 1;
-  const dd = parseInt(parts[2], 10);
-  const date = new Date(yyyy, mm, dd);
-
-  const KURDISH_DAYS = [
-    'یەکشەممە',
-    'دووشەممە',
-    'سێشەممە',
-    'چوارشەممە',
-    'پێنجشەممە',
-    'هەینی',
-    'شەممە',
-  ];
-
-  const dayName = !isNaN(date.getTime()) ? KURDISH_DAYS[date.getDay()] : '';
-  const monthName = KURDISH_MONTHS[mm]?.split(' ')[0] || `مانگی ${mm + 1}`;
-  return dayName ? `${dayName}، ${dd}ی ${monthName}ی ${yyyy}` : `${dd}ی ${monthName}ی ${yyyy}`;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateString)) return isolateLtr(dateString);
+  return formatKurdishDateShared(dateString);
 };
 
 // Helper to check if a player is typically a goalkeeper
@@ -119,27 +102,23 @@ export const isGoalkeeper = (player: Player): boolean => {
 // Compute cumulative previous debts for all players across all recorded sessions up to a specific date
 export const calculatePlayerDebtsUpToSession = (
   sessions: WeeklyFinanceSession[],
-  currentSessionId: string,
+  currentSessionDate: string,
   players: Player[]
 ): Record<string, number> => {
-  // Sort sessions chronologically
   const sorted = [...sessions].sort((a, b) => a.date.localeCompare(b.date));
   const debts: Record<string, number> = {};
 
-  // Initialize for all players
   players.forEach((p) => {
     debts[p.id] = 0;
   });
 
   for (const session of sorted) {
-    if (session.id === currentSessionId) {
-      break; // stop at current session
-    }
+    if (currentSessionDate && session.date >= currentSessionDate) break;
+    if (session.isCancelled) continue;
 
-    // Process record for each player in this past session
-    for (const [playerId, record] of Object.entries(session.records)) {
-      if (record) {
-        debts[playerId] = (debts[playerId] || 0) + (record.currentDebt || 0);
+    for (const [playerId, record] of Object.entries(session.records || {})) {
+      if (record && getFinanceRecordStatus(record) !== 'pending') {
+        debts[playerId] = nonNegativeAmount(record.currentDebt);
       }
     }
   }
@@ -147,69 +126,31 @@ export const calculatePlayerDebtsUpToSession = (
   return debts;
 };
 
-// Create a new blank or initialized weekly session for a given Tuesday
-export const createInitialSession = (
-  date: string,
-  players: Player[],
-  previousDebts: Record<string, number> = {},
-  standardFee: number = 5000,
-  pitchCost: number = 25000
-): WeeklyFinanceSession => {
-  const records: Record<string, PlayerFinanceRecord> = {};
-
-  // Sort: Goalkeepers or first 14 players
-  players.forEach((p, idx) => {
-    const prevDebt = previousDebts[p.id] || 0;
-    const isGK = isGoalkeeper(p);
-    const isInjured = p.status === 'injured';
-    
-    // First 14 active players attend by default
-    const isAttending = !isInjured && idx < 14;
-    
-    // Goalkeepers or injured players are exempt from weekly fee
-    const isExempt = isGK;
-    const status: 'attended' | 'absent' | 'exempt' = isInjured
-      ? 'absent'
-      : isExempt
-      ? 'exempt'
-      : isAttending
-      ? 'attended'
-      : 'absent';
-
-    const baseFee = status === 'attended' ? standardFee : 0;
-    const totalReq = baseFee + prevDebt;
-    const paid = status === 'attended' ? baseFee : 0;
-    const currentDebt = Math.max(0, totalReq - paid);
-
-    records[p.id] = {
-      playerId: p.id,
-      playerName: p.name,
-      attended: status === 'attended',
-      status: status,
-      isExempt: isExempt,
-      standardFee: baseFee,
-      previousDebt: prevDebt,
-      totalRequired: totalReq,
-      paidAmount: paid,
-      currentDebt: currentDebt,
-      isSettled: currentDebt === 0,
-      note: isInjured ? '🩹 پێکان (دەرهێنراو لە حیسابات)' : isExempt ? 'بەخشراو (گۆڵچی)' : status === 'absent' ? 'ئامادەنەبوو' : ''
-    };
-  });
-
+// A placeholder session stays financially empty until an admin records it.
+export const createInitialSession = (date: string): WeeklyFinanceSession => {
   return {
-    id: `finance_session_${date}_${Date.now()}`,
+    id: `finance_session_${date}`,
     date: date,
     sessionTitle: formatKurdishDate(date),
-    standardFeePerPlayer: standardFee,
-    pitchCost: pitchCost,
-    otherExpenses: [
-      { id: 'exp_ball', title: 'کڕینی تۆپ یان ئاو', amount: 5000 }
-    ],
-    records: records,
-    notes: 'حیساباتی یاری سێشەممە',
+    standardFeePerPlayer: 0,
+    pitchCost: 0,
+    otherExpenses: [],
+    records: {},
+    isCancelled: false,
     createdAt: new Date().toISOString()
   };
+};
+
+export const getFinanceRecordStatus = (record: PlayerFinanceRecord): PlayerAttendanceStatus => {
+  if (!record || typeof record !== 'object') return 'pending';
+  if (
+    record.status === 'pending' ||
+    record.status === 'attended' ||
+    record.status === 'absent' ||
+    record.status === 'exempt'
+  ) return record.status;
+  if (record.isExempt) return 'exempt';
+  return record.attended ? 'attended' : 'absent';
 };
 
 // Calculate summary totals for a session
@@ -238,13 +179,31 @@ export const computeSessionSummary = (session: WeeklyFinanceSession): SessionFin
   let debtorsCount = 0;
   let settledCount = 0;
 
-  Object.values(session.records || {}).forEach((rec) => {
-    const isExempt = rec.status === 'exempt' || rec.isExempt;
-    const isAbsent = rec.status === 'absent' || (!rec.attended && !isExempt);
+  if (session.isCancelled) {
+    return {
+      totalAttendees: 0,
+      totalAbsent: 0,
+      totalExempt: 0,
+      totalPayingAttendees: 0,
+      totalCollected: 0,
+      totalPitchCost: 0,
+      totalOtherExpenses: 0,
+      totalExpenses: 0,
+      remainingBalance: 0,
+      totalOutstandingDebt: 0,
+      debtorsCount: 0,
+      settledCount: 0,
+    };
+  }
 
-    if (isAbsent) {
+  Object.values(session.records || {}).forEach((rec) => {
+    if (!rec || typeof rec !== 'object') return;
+    const status = getFinanceRecordStatus(rec);
+    if (status === 'pending') return;
+
+    if (status === 'absent') {
       totalAbsent++;
-    } else if (isExempt) {
+    } else if (status === 'exempt') {
       totalAttendees++;
       totalExempt++;
     } else {
@@ -252,8 +211,10 @@ export const computeSessionSummary = (session: WeeklyFinanceSession): SessionFin
       totalPayingAttendees++;
     }
 
-    totalCollected += Number(rec.paidAmount) || 0;
-    const debt = Number(rec.currentDebt) || 0;
+    if (rec.paidAmount !== null && Number.isFinite(Number(rec.paidAmount))) {
+      totalCollected += nonNegativeAmount(rec.paidAmount);
+    }
+    const debt = nonNegativeAmount(rec.currentDebt);
     if (debt > 0) {
       totalOutstandingDebt += debt;
       debtorsCount++;
@@ -262,9 +223,9 @@ export const computeSessionSummary = (session: WeeklyFinanceSession): SessionFin
     }
   });
 
-  const totalPitchCost = Number(session.pitchCost) || 0;
+  const totalPitchCost = nonNegativeAmount(session.pitchCost);
   const totalOtherExpenses = (session.otherExpenses || []).reduce(
-    (sum, item) => sum + (Number(item.amount) || 0),
+    (sum, item) => sum + (item && typeof item === 'object' ? nonNegativeAmount(item.amount) : 0),
     0
   );
   const totalExpenses = totalPitchCost + totalOtherExpenses;
@@ -302,25 +263,52 @@ export const computeMultiSessionSummary = (
 ): MultiSessionSummary => {
   const targetSessions = tuesdayDates
     ? sessions.filter((s) => tuesdayDates.includes(s.date))
-    : sessions;
+    : [...sessions];
+  const latestTargetDate = tuesdayDates?.reduce(
+    (latest, date) => date > latest ? date : latest,
+    '',
+  );
+  const debtSessions = latestTargetDate
+    ? sessions.filter((session) => session.date <= latestTargetDate)
+    : targetSessions;
 
   let totalIncome = 0;
   let totalPitchRent = 0;
   let totalOtherExpenses = 0;
-  let totalOutstandingDebt = 0;
+  const latestPlayerDebts: Record<string, number> = {};
 
   targetSessions.forEach((s) => {
-    totalPitchRent += Number(s.pitchCost) || 0;
+    if (s.isCancelled) return;
+    totalPitchRent += nonNegativeAmount(s.pitchCost);
     (s.otherExpenses || []).forEach((exp) => {
-      totalOtherExpenses += Number(exp.amount) || 0;
+      if (exp && typeof exp === 'object') totalOtherExpenses += nonNegativeAmount(exp.amount);
     });
 
     Object.values(s.records || {}).forEach((rec) => {
-      totalIncome += Number(rec.paidAmount) || 0;
-      totalOutstandingDebt += Number(rec.currentDebt) || 0;
+      if (!rec || typeof rec !== 'object') return;
+      if (getFinanceRecordStatus(rec) !== 'pending'
+        && rec.paidAmount !== null
+        && Number.isFinite(Number(rec.paidAmount))) {
+        totalIncome += nonNegativeAmount(rec.paidAmount);
+      }
     });
   });
 
+  debtSessions
+    .filter((session) => !session.isCancelled)
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .forEach((session) => {
+      Object.values(session.records || {}).forEach((record) => {
+        if (!record || typeof record !== 'object') return;
+        if (getFinanceRecordStatus(record) !== 'pending') {
+          if (typeof record.playerId === 'string') {
+            latestPlayerDebts[record.playerId] = nonNegativeAmount(record.currentDebt);
+          }
+        }
+      });
+    });
+
+  const totalOutstandingDebt = Object.values(latestPlayerDebts).reduce((sum, debt) => sum + debt, 0);
   const totalExpenses = totalPitchRent + totalOtherExpenses;
   const netBalance = totalIncome - totalExpenses;
 
@@ -331,7 +319,7 @@ export const computeMultiSessionSummary = (
     totalExpenses,
     netBalance,
     totalOutstandingDebt,
-    sessionsCount: targetSessions.length,
+    sessionsCount: targetSessions.filter((session) => !session.isCancelled).length,
   };
 };
 

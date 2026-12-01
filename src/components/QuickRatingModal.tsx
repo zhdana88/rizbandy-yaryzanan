@@ -170,18 +170,18 @@ export const QuickRatingModal: React.FC<QuickRatingModalProps> = ({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="bg-white w-full max-w-4xl rounded-3xl shadow-2xl border border-slate-200 flex flex-col max-h-[92vh] overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-2 sm:p-5 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200">
+      <div className="bg-white w-full max-w-4xl rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-200 flex flex-col max-h-[96dvh] sm:max-h-[92vh] overflow-hidden">
         
         {/* Modal Header */}
         <div className="p-4 sm:p-5 bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 text-white flex items-center justify-between border-b border-slate-700">
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-400 shadow-inner shrink-0">
               <Zap className="w-6 h-6" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-base sm:text-lg font-black tracking-tight text-white">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-sm sm:text-lg font-black tracking-tight text-white">
                   دیاریکردنی خێرای نمرە و خاڵی یاریزانان
                 </h3>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-500 text-slate-950">
@@ -218,7 +218,7 @@ export const QuickRatingModal: React.FC<QuickRatingModalProps> = ({
           </div>
 
           {/* Position Pills */}
-          <div className="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0">
+          <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto pb-1 sm:pb-0">
             {[
               { key: 'all', label: 'هەموو' },
               { key: 'forward', label: 'هێرشبەر' },
@@ -229,7 +229,7 @@ export const QuickRatingModal: React.FC<QuickRatingModalProps> = ({
               <button
                 key={pos.key}
                 onClick={() => setSelectedPosition(pos.key)}
-                className={`px-3 py-1 rounded-xl text-xs font-bold transition whitespace-nowrap ${
+                className={`px-2.5 py-1 rounded-xl text-[11px] sm:text-xs font-bold transition whitespace-nowrap ${
                   selectedPosition === pos.key
                     ? 'bg-slate-900 text-white shadow-xs font-black'
                     : 'bg-white text-slate-700 hover:bg-slate-200 border border-slate-200'
@@ -241,7 +241,7 @@ export const QuickRatingModal: React.FC<QuickRatingModalProps> = ({
           </div>
 
           {/* Quick Apply Outcomes */}
-          <div className="flex items-center gap-1.5 self-end sm:self-auto">
+          <div className="flex items-center gap-1.5 self-start sm:self-auto flex-wrap">
             <span className="text-[11px] font-bold text-slate-500">هەموو:</span>
             <button
               onClick={() => handleApplyResultToAll('W')}
@@ -283,7 +283,7 @@ export const QuickRatingModal: React.FC<QuickRatingModalProps> = ({
                 className="bg-white rounded-2xl border border-slate-200 p-3 sm:p-3.5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3 hover:border-emerald-400 transition"
               >
                 {/* Player Identity */}
-                <div className="flex items-center gap-3 min-w-[200px]">
+                <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
                   <div className="w-11 h-11 rounded-2xl bg-slate-100 border border-slate-200 overflow-hidden flex items-center justify-center font-black text-slate-800 shrink-0">
                     {player.avatar ? (
                       <img src={player.avatar} alt={player.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" />

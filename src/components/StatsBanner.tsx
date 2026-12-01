@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Trophy, Award, Flame, Activity, Users, ArrowUpRight } from 'lucide-react';
 import { ComputedPlayerStats, RankingConfig } from '../types';
 
@@ -8,34 +8,58 @@ interface StatsBannerProps {
   onSelectPlayer: (player: ComputedPlayerStats) => void;
 }
 
-export const StatsBanner: React.FC<StatsBannerProps> = ({
+const StatsBannerComponent: React.FC<StatsBannerProps> = ({
   players,
   config,
   onSelectPlayer,
 }) => {
-  if (players.length === 0) return null;
-
   const champion = players[0];
   const runnerUp = players[1];
-  const totalMatchesSum = players.reduce((sum, p) => sum + p.totalMatches, 0);
-  const totalWinsSum = players.reduce((sum, p) => sum + p.wins, 0);
-  const avgWinRate = (
-    players.reduce((sum, p) => sum + p.winRate, 0) / players.length
-  ).toFixed(1);
-  const avgRating = (
-    players.reduce((sum, p) => sum + p.fairRating, 0) / players.length
-  ).toFixed(2);
+  const { totalMatchesSum, totalWinsSum, avgWinRate, avgRating, mostActive } = useMemo(() => {
+    if (players.length === 0) {
+      return {
+        totalMatchesSum: 0,
+        totalWinsSum: 0,
+        avgWinRate: '0.0',
+        avgRating: '0.00',
+        mostActive: undefined,
+      };
+    }
 
-  // Most active player
-  const mostActive = [...players].sort((a, b) => b.totalMatches - a.totalMatches)[0];
+    let totalMatches = 0;
+    let totalWins = 0;
+    let totalWinRate = 0;
+    let totalRating = 0;
+    let mostActivePlayer = players[0];
+
+    for (const player of players) {
+      totalMatches += player.totalMatches;
+      totalWins += player.wins;
+      totalWinRate += player.winRate;
+      totalRating += player.fairRating;
+      if (player.totalMatches > mostActivePlayer.totalMatches) {
+        mostActivePlayer = player;
+      }
+    }
+
+    return {
+      totalMatchesSum: totalMatches,
+      totalWinsSum: totalWins,
+      avgWinRate: (totalWinRate / players.length).toFixed(1),
+      avgRating: (totalRating / players.length).toFixed(2),
+      mostActive: mostActivePlayer,
+    };
+  }, [players]);
+
+  if (players.length === 0) return null;
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 mb-6 select-none">
+    <div className="touch-pan-y-zoom grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 mb-6 select-none">
       
       {/* 1. Champion #1 Player Card */}
       <div 
         onClick={() => champion && onSelectPlayer(champion)}
-        className="cursor-pointer relative overflow-hidden rounded-2xl bg-gradient-to-b from-amber-50/80 to-white border-2 border-amber-300/80 p-4 transition-all duration-300 hover:border-amber-500 hover:shadow-lg group"
+        className="cursor-pointer relative overflow-hidden rounded-2xl bg-gradient-to-b from-amber-50/80 to-white border-2 border-amber-300/80 p-4 transition-colors duration-200 hover:border-amber-500 group"
       >
         <div className="flex items-center justify-between mb-3">
           <span className="inline-flex items-center gap-1.5 text-xs font-black text-amber-900 bg-amber-100/90 px-2.5 py-0.5 rounded-full border border-amber-300">
@@ -81,7 +105,7 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({
       {/* 2. Runner-up & Top Tier */}
       <div 
         onClick={() => runnerUp && onSelectPlayer(runnerUp)}
-        className="cursor-pointer relative overflow-hidden rounded-2xl bg-gradient-to-b from-emerald-50/60 to-white border-2 border-emerald-300/80 p-4 transition-all duration-300 hover:border-emerald-500 hover:shadow-lg group"
+        className="cursor-pointer relative overflow-hidden rounded-2xl bg-gradient-to-b from-emerald-50/60 to-white border-2 border-emerald-300/80 p-4 transition-colors duration-200 hover:border-emerald-500 group"
       >
         <div className="flex items-center justify-between mb-3">
           <span className="inline-flex items-center gap-1.5 text-xs font-black text-emerald-900 bg-emerald-100/90 px-2.5 py-0.5 rounded-full border border-emerald-300">
@@ -127,7 +151,7 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({
       {/* 3. Most Active Player */}
       <div 
         onClick={() => mostActive && onSelectPlayer(mostActive)}
-        className="cursor-pointer relative overflow-hidden rounded-2xl bg-gradient-to-b from-blue-50/60 to-white border-2 border-blue-200/80 p-4 transition-all duration-300 hover:border-blue-500 hover:shadow-lg group"
+        className="cursor-pointer relative overflow-hidden rounded-2xl bg-gradient-to-b from-blue-50/60 to-white border-2 border-blue-200/80 p-4 transition-colors duration-200 hover:border-blue-500 group"
       >
         <div className="flex items-center justify-between mb-3">
           <span className="inline-flex items-center gap-1.5 text-xs font-black text-blue-900 bg-blue-100/90 px-2.5 py-0.5 rounded-full border border-blue-300">
@@ -198,3 +222,5 @@ export const StatsBanner: React.FC<StatsBannerProps> = ({
     </div>
   );
 };
+
+export const StatsBanner = React.memo(StatsBannerComponent);

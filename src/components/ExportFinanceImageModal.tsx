@@ -259,8 +259,8 @@ export const ExportFinanceImageModal: React.FC<ExportFinanceImageModalProps> = (
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/90 backdrop-blur-md overflow-y-auto" dir="rtl">
-      <div className="relative w-full max-w-5xl bg-slate-900 border border-slate-800 rounded-3xl p-4 sm:p-6 shadow-2xl my-4">
+    <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-2 sm:p-4 bg-slate-950/90 backdrop-blur-md overflow-y-auto" dir="rtl">
+      <div className="relative w-full max-w-5xl max-h-[96dvh] overflow-y-auto bg-slate-900 border border-slate-800 rounded-2xl sm:rounded-3xl p-3 sm:p-6 shadow-2xl my-2 sm:my-4">
         
         {/* Modal Header */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between pb-4 border-b border-slate-800 gap-4 mb-4">
@@ -546,7 +546,7 @@ export const ExportFinanceImageModal: React.FC<ExportFinanceImageModalProps> = (
         )}
 
         {/* Canvas Preview Area */}
-        <div className="max-h-[68vh] overflow-y-auto overflow-x-auto rounded-2xl border border-slate-800 bg-slate-950 p-2 sm:p-4 flex flex-col items-center justify-center min-h-[300px]">
+        <div className="max-h-[58dvh] overflow-y-auto overflow-x-auto overscroll-x-contain rounded-2xl border border-slate-800 bg-slate-950 p-2 sm:p-4 flex flex-col items-center justify-center min-h-[220px]">
           {isGenerating ? (
             <div className="flex flex-col items-center justify-center py-16 gap-3 text-slate-400">
               <RefreshCw className="w-8 h-8 text-emerald-400 animate-spin" />

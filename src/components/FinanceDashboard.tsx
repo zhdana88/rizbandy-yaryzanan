@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   DollarSign, 
   Calendar, 
@@ -16,8 +16,6 @@ import {
   FileSpreadsheet, 
   LayoutGrid, 
   CheckCircle, 
-  ShieldCheck,
-  Users, 
   Edit3, 
   X, 
   Save,
@@ -34,15 +32,16 @@ import {
   formatDisplayDate, 
   formatCurrency, 
   createInitialSession, 
-  computeSessionSummary, 
   computeMultiSessionSummary, 
   calculatePlayerDebtsUpToSession,
+  getFinanceRecordStatus,
   isGoalkeeper,
   KURDISH_MONTHS 
 } from '../utils/financeUtils';
-import { getTodayLiveDetails } from '../utils/dateHelper';
-import { loadFullAppState } from '../utils/persistentStorage';
+import { getTodayISODate, getTodayLiveDetails } from '../utils/dateHelper';
+import { isolateLtr } from '../utils/dateFormatter';
 import { ExportFinanceImageModal } from './ExportFinanceImageModal';
+import { PlayerAvatar } from './PlayerAvatar';
 
 /**
  * Helper to determine if a HEX color is light or dark
@@ -85,6 +84,77 @@ export const FINANCE_TEXT_PRESETS = [
   { id: 'white', name: 'سپی بەفری (Snow White)', hex: '#ffffff' },
 ];
 
+const readLocalPreference = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key);
+  } catch (error) {
+    console.warn(`Failed to read finance preference "${key}"`, error);
+    return null;
+  }
+};
+
+const normalizeAmount = (value: number): number =>
+  Number.isFinite(value) ? Math.max(0, value) : 0;
+
+const normalizeAmountInput = (value: string): string => value
+  .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660))
+  .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0))
+  .replace(/[^\d]/g, '');
+
+interface FinanceAmountInputProps extends Omit<
+  React.InputHTMLAttributes<HTMLInputElement>,
+  'type' | 'inputMode' | 'value' | 'onChange'
+> {
+  value: number | null;
+  emptyValue?: number | null;
+  onAmountChange: (value: number | null) => void;
+}
+
+const FinanceAmountInput: React.FC<FinanceAmountInputProps> = ({
+  value,
+  emptyValue = 0,
+  onAmountChange,
+  ...inputProps
+}) => {
+  const [draft, setDraft] = useState(value == null ? '' : String(value));
+  const [isEditing, setIsEditing] = useState(false);
+
+  useEffect(() => {
+    if (!isEditing) setDraft(value == null ? '' : String(value));
+  }, [value]);
+
+  const updateAmount = (nextDraft: string) => {
+    if (nextDraft === '') {
+      onAmountChange(emptyValue);
+      return;
+    }
+    const amount = Number(nextDraft);
+    if (Number.isFinite(amount)) onAmountChange(amount);
+  };
+
+  return (
+    <input
+      {...inputProps}
+      type="text"
+      inputMode="numeric"
+      value={draft}
+      onFocus={() => setIsEditing(true)}
+      onChange={(event) => {
+        const nextDraft = normalizeAmountInput(event.target.value);
+        setDraft(nextDraft);
+        setIsEditing(true);
+        updateAmount(nextDraft);
+      }}
+      onBlur={() => {
+        const normalizedDraft = normalizeAmountInput(draft);
+        setDraft(normalizedDraft);
+        setIsEditing(false);
+        updateAmount(normalizedDraft);
+      }}
+    />
+  );
+};
+
 interface FinanceDashboardProps {
   players: Player[];
   sessions: WeeklyFinanceSession[];
@@ -92,13 +162,14 @@ interface FinanceDashboardProps {
   leagueTitle?: string;
 }
 
-export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
+const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
   players,
   sessions,
   onSaveSessions,
   leagueTitle = 'ڕێزبەندی Rizbandy',
 }) => {
   const currentYear = new Date().getFullYear();
+  const todayISODate = getTodayISODate();
   const todayDetails = useMemo(() => getTodayLiveDetails(), []);
   const allTuesdays = useMemo(() => getTuesdaysForYear(currentYear), [currentYear]);
   
@@ -125,7 +196,7 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
 
   // Page background color state for Finance Dashboard
   const [financePageBg, setFinancePageBg] = useState<string>(() => {
-    const saved = localStorage.getItem('finance_page_bg_color');
+    const saved = readLocalPreference('finance_page_bg_color');
     // If previously dark/black was stored, clear it to pure white per user request
     if (!saved || saved === '#0f172a' || saved === '#000000' || saved === '#0b132b' || saved === '#022c22' || saved === '#1e1035') {
       return '#ffffff';
@@ -135,7 +206,7 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
 
   // Font/text color state for Finance Dashboard
   const [financeTextColor, setFinanceTextColor] = useState<string>(() => {
-    return localStorage.getItem('finance_text_color') || 'auto';
+    return readLocalPreference('finance_text_color') || 'auto';
   });
 
   const isDark = useMemo(() => isColorDark(financePageBg), [financePageBg]);
@@ -181,15 +252,11 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
 
   // Editable Modals State for Pitch Rent & Other Expenses
   const [isEditPitchModalOpen, setIsEditPitchModalOpen] = useState(false);
-  const [pitchEditMode, setPitchEditMode] = useState<'total' | 'per_session' | 'custom_sessions'>('total');
-  const [customPitchTotalInput, setCustomPitchTotalInput] = useState<number>(150000);
-  const [customPitchPerSessionInput, setCustomPitchPerSessionInput] = useState<number>(30000);
-  const [customPitchSessionMap, setCustomPitchSessionMap] = useState<Record<string, number>>({});
+  const [customPitchTotalInput, setCustomPitchTotalInput] = useState<string>('0');
 
   // Dynamic Player Fee Modal State
   const [isEditPlayerFeeModalOpen, setIsEditPlayerFeeModalOpen] = useState(false);
-  const [customPlayerFeeInput, setCustomPlayerFeeInput] = useState<number>(5000);
-  const [playerFeeApplyTarget, setPlayerFeeApplyTarget] = useState<'all' | 'single'>('all');
+  const [customPlayerFeeInput, setCustomPlayerFeeInput] = useState<string>('0');
 
   const [isEditExpensesModalOpen, setIsEditExpensesModalOpen] = useState(false);
   const [tempExpenseItems, setTempExpenseItems] = useState<ExpenseItem[]>([]);
@@ -206,70 +273,41 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
     return allTuesdays.slice(start, start + matrixRangeCount);
   }, [allTuesdays, selectedMonth, currentYear, selectedDate, matrixRangeCount]);
 
+  const persistedSessions = useMemo(
+    () => sessions.filter(
+      (session) => session.date < todayISODate || session.isCancelled || session.isManuallyRecorded,
+    ),
+    [sessions, todayISODate],
+  );
+
   const sessionMap = useMemo(() => {
     const map = new Map<string, WeeklyFinanceSession>();
-    sessions.forEach((s) => map.set(s.date, s));
+    persistedSessions.forEach((s) => map.set(s.date, s));
 
     allTuesdays.forEach((tDate) => {
       if (!map.has(tDate)) {
-        map.set(tDate, createInitialSession(tDate, players, {}, 5000, 25000));
+        map.set(tDate, createInitialSession(tDate));
       }
     });
 
     return map;
-  }, [sessions, allTuesdays, players]);
+  }, [persistedSessions, allTuesdays]);
 
   const currentSession = useMemo(() => {
-    const existing = sessions.find((s) => s.date === selectedDate);
-    if (existing) {
-      const updatedRecords = { ...existing.records };
-      let changed = false;
-      players.forEach((p) => {
-        if (!updatedRecords[p.id]) {
-          const isGK = isGoalkeeper(p);
-          const isInjured = p.status === 'injured';
-          const status: PlayerAttendanceStatus = isInjured ? 'absent' : isGK ? 'exempt' : 'attended';
-          const baseFee = status === 'attended' ? (existing.standardFeePerPlayer || 5000) : 0;
-          updatedRecords[p.id] = {
-            playerId: p.id,
-            playerName: p.name,
-            attended: status === 'attended',
-            status: status,
-            isExempt: isGK,
-            standardFee: baseFee,
-            previousDebt: 0,
-            totalRequired: baseFee,
-            paidAmount: status === 'attended' ? baseFee : 0,
-            currentDebt: 0,
-            isSettled: true,
-            note: isInjured ? '🩹 پێکان (دەرهێنراو لە حیسابات)' : isGK ? 'بەخشراو (گۆڵچی)' : ''
-          };
-          changed = true;
-        }
-      });
-      return changed ? { ...existing, records: updatedRecords } : existing;
-    }
-
-    const prevDebts = calculatePlayerDebtsUpToSession(sessions, '', players);
-    return createInitialSession(selectedDate, players, prevDebts, 5000, 25000);
-  }, [sessions, selectedDate, players]);
-
-  const singleSummary = useMemo(() => computeSessionSummary(currentSession), [currentSession]);
+    return persistedSessions.find((session) => session.date === selectedDate)
+      || createInitialSession(selectedDate);
+  }, [persistedSessions, selectedDate]);
 
   const matrixSummary = useMemo(() => {
-    const relevantSessions = matrixTuesdays.map((tDate) => sessionMap.get(tDate) || createInitialSession(tDate, players));
-    return computeMultiSessionSummary(relevantSessions);
-  }, [matrixTuesdays, sessionMap, players]);
+    return computeMultiSessionSummary(persistedSessions, matrixTuesdays);
+  }, [matrixTuesdays, persistedSessions]);
 
-  const activeSummary = viewMode === 'matrix' ? matrixSummary : {
-    totalIncome: singleSummary.totalCollected,
-    totalPitchRent: singleSummary.totalPitchCost,
-    totalOtherExpenses: singleSummary.totalOtherExpenses,
-    totalExpenses: singleSummary.totalExpenses,
-    netBalance: singleSummary.remainingBalance,
-    totalOutstandingDebt: singleSummary.totalOutstandingDebt,
-    sessionsCount: 1
-  };
+  const activeSummary = useMemo(
+    () => viewMode === 'matrix'
+      ? matrixSummary
+      : computeMultiSessionSummary(persistedSessions, [selectedDate]),
+    [matrixSummary, persistedSessions, selectedDate, viewMode],
+  );
 
   const triggerSaveBanner = () => {
     setSaveBannerMessage('پاشەکەوت کرا ✅');
@@ -277,213 +315,87 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
   };
 
   const updateSingleSession = (newSession: WeeklyFinanceSession) => {
-    const index = sessions.findIndex((s) => s.date === newSession.date);
+    const recordedSession = { ...newSession, isManuallyRecorded: true };
+    const index = persistedSessions.findIndex((s) => s.date === recordedSession.date);
     let updatedSessions: WeeklyFinanceSession[];
     if (index >= 0) {
-      updatedSessions = [...sessions];
-      updatedSessions[index] = newSession;
+      updatedSessions = [...persistedSessions];
+      updatedSessions[index] = recordedSession;
     } else {
-      updatedSessions = [...sessions, newSession];
+      updatedSessions = [...persistedSessions, recordedSession];
     }
     onSaveSessions(updatedSessions);
     triggerSaveBanner();
   };
 
-  const updateMultipleSessions = (updatedList: WeeklyFinanceSession[]) => {
-    const newSessions = [...sessions];
-    updatedList.forEach((upSess) => {
-      const idx = newSessions.findIndex((s) => s.date === upSess.date);
-      if (idx >= 0) {
-        newSessions[idx] = upSess;
-      } else {
-        newSessions.push(upSess);
-      }
-    });
-    onSaveSessions(newSessions);
-    triggerSaveBanner();
-  };
-
   const openEditPlayerFeeModal = () => {
-    setCustomPlayerFeeInput(currentSession.standardFeePerPlayer || 5000);
+    if (currentSession.isCancelled) return;
+    setCustomPlayerFeeInput(String(currentSession.standardFeePerPlayer));
     setIsEditPlayerFeeModalOpen(true);
   };
 
   const handleSavePlayerFeeModal = () => {
-    const fee = Math.max(0, customPlayerFeeInput);
-    const targetDates = playerFeeApplyTarget === 'all' 
-      ? (matrixTuesdays.length > 0 ? matrixTuesdays : allTuesdays) 
-      : [selectedDate];
-    
-    const updatedSessions: WeeklyFinanceSession[] = [];
+    if (currentSession.isCancelled) return;
+    const fee = normalizeAmount(Number(customPlayerFeeInput) || 0);
+    const updatedRecords: Record<string, PlayerFinanceRecord> = {};
 
-    targetDates.forEach((tDate) => {
-      const baseSession = sessionMap.get(tDate) || createInitialSession(tDate, players);
-      const updatedRecords: Record<string, PlayerFinanceRecord> = {};
+    (Object.entries(currentSession.records || {}) as [string, PlayerFinanceRecord][]).forEach(([playerId, record]) => {
+      const status = getFinanceRecordStatus(record);
+      const previousDebt = Number(record.previousDebt) || 0;
+      const standardFee = status === 'attended' ? fee : 0;
+      const totalRequired = standardFee + previousDebt;
+      const currentDebt = status === 'attended' && record.paidAmount == null
+        ? previousDebt
+        : Math.max(0, totalRequired - (Number(record.paidAmount) || 0));
 
-      (Object.entries(baseSession.records || {}) as [string, PlayerFinanceRecord][]).forEach(([pId, r]) => {
-        const isAttended = r.status === 'attended' || (r.attended && !r.isExempt);
-        const baseFee = isAttended ? fee : 0;
-        const totalReq = baseFee + (r.previousDebt || 0);
-        const paid = isAttended ? (r.paidAmount === baseSession.standardFeePerPlayer ? fee : r.paidAmount) : 0;
-        const debt = Math.max(0, totalReq - paid);
-
-        updatedRecords[pId] = {
-          ...r,
-          standardFee: baseFee,
-          totalRequired: totalReq,
-          paidAmount: paid,
-          currentDebt: debt,
-          isSettled: debt === 0,
-        };
-      });
-
-      updatedSessions.push({
-        ...baseSession,
-        standardFeePerPlayer: fee,
-        records: updatedRecords,
-      });
+      updatedRecords[playerId] = {
+        ...record,
+        standardFee,
+        totalRequired,
+        currentDebt,
+        isSettled: (status !== 'attended' || record.paidAmount != null) && currentDebt === 0,
+      };
     });
 
-    updateMultipleSessions(updatedSessions);
+    updateSingleSession({
+      ...currentSession,
+      standardFeePerPlayer: fee,
+      records: updatedRecords,
+    });
     setIsEditPlayerFeeModalOpen(false);
   };
 
   const openEditPitchModal = () => {
-    const currentTotal = activeSummary.totalPitchRent;
-    setCustomPitchTotalInput(currentTotal > 0 ? currentTotal : 150000);
-
-    const count = viewMode === 'matrix' ? (matrixTuesdays.length || 1) : 1;
-    const perSession = viewMode === 'matrix' 
-      ? Math.round(currentTotal / count) 
-      : (currentSession.pitchCost || 25000);
-    setCustomPitchPerSessionInput(perSession > 0 ? perSession : 30000);
-
-    const initialMap: Record<string, number> = {};
-    if (viewMode === 'matrix') {
-      matrixTuesdays.forEach((tDate) => {
-        const s = sessionMap.get(tDate);
-        initialMap[tDate] = s ? Number(s.pitchCost) || 0 : perSession;
-      });
-    } else {
-      initialMap[selectedDate] = Number(currentSession.pitchCost) || perSession;
-    }
-    setCustomPitchSessionMap(initialMap);
-    setPitchEditMode('total');
+    if (currentSession.isCancelled) return;
+    const currentCost = Number(currentSession.pitchCost) || 0;
+    setCustomPitchTotalInput(String(currentCost));
     setIsEditPitchModalOpen(true);
   };
 
   const handleSavePitchModal = () => {
-    if (viewMode === 'single') {
-      const newCost = Math.max(0, customPitchTotalInput);
-      updateSingleSession({
-        ...currentSession,
-        pitchCost: newCost
-      });
-      setIsEditPitchModalOpen(false);
-      return;
-    }
-
-    const targetDates = matrixTuesdays.length > 0 ? matrixTuesdays : [selectedDate];
-    const updatedSessions: WeeklyFinanceSession[] = [];
-
-    if (pitchEditMode === 'total') {
-      const total = Math.max(0, customPitchTotalInput);
-      const perTuesday = Math.round(total / targetDates.length);
-      targetDates.forEach((tDate, idx) => {
-        const baseSession = sessionMap.get(tDate) || createInitialSession(tDate, players);
-        const allocated = idx === targetDates.length - 1 ? (total - perTuesday * (targetDates.length - 1)) : perTuesday;
-        updatedSessions.push({
-          ...baseSession,
-          pitchCost: Math.max(0, allocated)
-        });
-      });
-    } else if (pitchEditMode === 'per_session') {
-      const perTuesday = Math.max(0, customPitchPerSessionInput);
-      targetDates.forEach((tDate) => {
-        const baseSession = sessionMap.get(tDate) || createInitialSession(tDate, players);
-        updatedSessions.push({
-          ...baseSession,
-          pitchCost: perTuesday
-        });
-      });
-    } else {
-      targetDates.forEach((tDate) => {
-        const baseSession = sessionMap.get(tDate) || createInitialSession(tDate, players);
-        const cost = customPitchSessionMap[tDate] !== undefined ? Math.max(0, customPitchSessionMap[tDate]) : (Number(baseSession.pitchCost) || 25000);
-        updatedSessions.push({
-          ...baseSession,
-          pitchCost: cost
-        });
-      });
-    }
-
-    updateMultipleSessions(updatedSessions);
+    if (currentSession.isCancelled) return;
+    updateSingleSession({
+      ...currentSession,
+      pitchCost: normalizeAmount(Number(customPitchTotalInput) || 0),
+    });
     setIsEditPitchModalOpen(false);
   };
 
   const openEditExpensesModal = () => {
-    const currentTotal = activeSummary.totalOtherExpenses;
-    const items: ExpenseItem[] = [];
-    if (viewMode === 'single') {
-      if (currentSession.otherExpenses && currentSession.otherExpenses.length > 0) {
-        items.push(...currentSession.otherExpenses);
-      } else if (currentTotal > 0) {
-        items.push({ id: `exp_${Date.now()}`, title: 'کڕینی تۆپ و پێداویستی', amount: currentTotal });
-      } else {
-        items.push({ id: `exp_${Date.now()}`, title: 'کڕینی تۆپ', amount: 15000 });
-        items.push({ id: `exp_${Date.now() + 1}`, title: 'ئاو و شەربەت', amount: 5000 });
-      }
-    } else {
-      const existingExpenses: ExpenseItem[] = [];
-      matrixTuesdays.forEach((tDate) => {
-        const s = sessionMap.get(tDate);
-        if (s?.otherExpenses && s.otherExpenses.length > 0) {
-          existingExpenses.push(...s.otherExpenses);
-        }
-      });
-
-      if (existingExpenses.length > 0) {
-        items.push(...existingExpenses);
-      } else {
-        items.push({ id: `exp_1`, title: 'کڕینی تۆپی نوێ', amount: 15000 });
-        items.push({ id: `exp_2`, title: 'ئاو و شەربەت بۆ یاریزانان', amount: 5000 });
-      }
-    }
-
-    setTempExpenseItems(items);
+    if (currentSession.isCancelled) return;
+    setTempExpenseItems([...(currentSession.otherExpenses || [])]);
     setIsEditExpensesModalOpen(true);
   };
 
   const handleSaveExpensesModal = () => {
-    const targetDates = viewMode === 'matrix' ? (matrixTuesdays.length > 0 ? matrixTuesdays : [selectedDate]) : [selectedDate];
-    const updatedSessions: WeeklyFinanceSession[] = [];
-    const validItems = tempExpenseItems.filter((it) => it.title.trim() && it.amount > 0);
-
-    if (viewMode === 'single') {
-      updateSingleSession({
-        ...currentSession,
-        otherExpenses: validItems
-      });
-      setIsEditExpensesModalOpen(false);
-      return;
-    }
-
-    targetDates.forEach((tDate, idx) => {
-      const baseSession = sessionMap.get(tDate) || createInitialSession(tDate, players);
-      if (idx === 0) {
-        updatedSessions.push({
-          ...baseSession,
-          otherExpenses: validItems
-        });
-      } else {
-        updatedSessions.push({
-          ...baseSession,
-          otherExpenses: []
-        });
-      }
+    if (currentSession.isCancelled) return;
+    const validItems = tempExpenseItems.filter(
+      (item) => item.title.trim() && Number.isFinite(item.amount) && item.amount > 0,
+    );
+    updateSingleSession({
+      ...currentSession,
+      otherExpenses: validItems,
     });
-
-    updateMultipleSessions(updatedSessions);
     setIsEditExpensesModalOpen(false);
   };
 
@@ -492,65 +404,50 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
     tuesdayDate: string, 
     newStatus: PlayerAttendanceStatus
   ) => {
-    const session = sessionMap.get(tuesdayDate) || createInitialSession(tuesdayDate, players);
-    const existingRec = session.records[playerId] || {
-      playerId,
-      playerName: players.find((p) => p.id === playerId)?.name || '',
-      attended: true,
-      status: 'attended',
-      isExempt: false,
-      standardFee: session.standardFeePerPlayer || 5000,
-      previousDebt: 0,
-      totalRequired: session.standardFeePerPlayer || 5000,
-      paidAmount: session.standardFeePerPlayer || 5000,
-      currentDebt: 0,
-      isSettled: true,
-      note: ''
-    };
+    const session = sessionMap.get(tuesdayDate) || createInitialSession(tuesdayDate);
+    if (session.isCancelled) return;
 
-    const stdFee = session.standardFeePerPlayer || 5000;
-    const prevDebt = existingRec.previousDebt || 0;
-
-    let baseFee = 0;
-    let newPaid = 0;
-    let isExempt = false;
-    let attended = false;
-
-    if (newStatus === 'attended') {
-      attended = true;
-      isExempt = false;
-      baseFee = stdFee;
-      newPaid = stdFee;
-    } else if (newStatus === 'exempt') {
-      attended = true;
-      isExempt = true;
-      baseFee = 0;
-      newPaid = 0;
-    } else {
-      attended = false;
-      isExempt = false;
-      baseFee = 0;
-      newPaid = 0;
+    const existingRec = session.records[playerId];
+    if (newStatus === 'pending') {
+      const records = { ...session.records };
+      delete records[playerId];
+      updateSingleSession({ ...session, records });
+      return;
     }
 
-    const totalReq = baseFee + prevDebt;
-    const currentDebt = Math.max(0, totalReq - newPaid);
+    const player = players.find((item) => item.id === playerId);
+    const previousDebt = existingRec?.previousDebt
+      ?? calculatePlayerDebtsUpToSession(persistedSessions, tuesdayDate, players)[playerId]
+      ?? 0;
+    const isExempt = newStatus === 'exempt';
+    const attended = newStatus !== 'absent';
+    const standardFee = newStatus === 'attended' ? Number(session.standardFeePerPlayer) || 0 : 0;
+    const paidAmount = newStatus === 'attended' ? (existingRec?.paidAmount ?? null) : 0;
+    const totalRequired = standardFee + previousDebt;
+    const currentDebt = newStatus === 'attended'
+      ? paidAmount === null ? previousDebt : Math.max(0, totalRequired - paidAmount)
+      : previousDebt;
 
     const updatedSession: WeeklyFinanceSession = {
       ...session,
       records: {
         ...session.records,
         [playerId]: {
-          ...existingRec,
+          ...(existingRec || {}),
+          playerId,
+          playerName: player?.name || existingRec?.playerName || '',
           attended,
           status: newStatus,
           isExempt,
-          standardFee: baseFee,
-          totalRequired: totalReq,
-          paidAmount: newPaid,
+          standardFee,
+          previousDebt,
+          totalRequired,
+          paidAmount,
           currentDebt,
-          isSettled: currentDebt === 0,
-          note: newStatus === 'exempt' ? 'بەخشراو (گۆڵچی)' : newStatus === 'absent' ? 'نەهاتووە' : ''
+          isSettled: newStatus === 'attended'
+            ? paidAmount != null && currentDebt === 0
+            : currentDebt === 0,
+          note: newStatus === 'exempt' ? 'بەخشراو' : newStatus === 'absent' ? 'نەهاتووە' : ''
         }
       }
     };
@@ -558,14 +455,17 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
     updateSingleSession(updatedSession);
   };
 
-  const handleMatrixPaymentChange = (playerId: string, tuesdayDate: string, amount: number) => {
-    const session = sessionMap.get(tuesdayDate) || createInitialSession(tuesdayDate, players);
+  const handleMatrixPaymentChange = (playerId: string, tuesdayDate: string, amount: number | null) => {
+    const session = sessionMap.get(tuesdayDate) || createInitialSession(tuesdayDate);
+    if (session.isCancelled) return;
     const existingRec = session.records[playerId];
-    if (!existingRec) return;
+    if (!existingRec || getFinanceRecordStatus(existingRec) !== 'attended') return;
 
-    const newPaid = Math.max(0, amount);
-    const totalReq = existingRec.totalRequired || (existingRec.standardFee + existingRec.previousDebt);
-    const newDebt = Math.max(0, totalReq - newPaid);
+    const newPaid = amount === null ? null : normalizeAmount(amount);
+    const totalReq = Number(existingRec.totalRequired) || 0;
+    const newDebt = newPaid === null
+      ? (Number(existingRec.previousDebt) || 0)
+      : Math.max(0, totalReq - newPaid);
 
     const updatedSession: WeeklyFinanceSession = {
       ...session,
@@ -575,7 +475,7 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
           ...existingRec,
           paidAmount: newPaid,
           currentDebt: newDebt,
-          isSettled: newDebt === 0
+          isSettled: newPaid !== null && newDebt === 0
         }
       }
     };
@@ -583,145 +483,37 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
     updateSingleSession(updatedSession);
   };
 
-  const handleSet14AttendeesForTuesday = (tuesdayDate: string) => {
-    const session = sessionMap.get(tuesdayDate) || createInitialSession(tuesdayDate, players);
-    const updatedRecords: Record<string, PlayerFinanceRecord> = {};
-    const stdFee = Number(session.standardFeePerPlayer) || 5000;
-
-    const attendingPlayerIds = new Set<string>();
-    const lineupGkIds = new Set<string>();
-
-    try {
-      const fullState = loadFullAppState();
-      if (fullState && fullState.lineup) {
-        const savedLineup = fullState.lineup;
-        const teamAStarters = (savedLineup.teamA?.starterIds || []).filter(Boolean) as string[];
-        const teamBStarters = (savedLineup.teamB?.starterIds || []).filter(Boolean) as string[];
-        const teamASubs = (savedLineup.teamA?.substituteIds || []).filter(Boolean) as string[];
-        const teamBSubs = (savedLineup.teamB?.substituteIds || []).filter(Boolean) as string[];
-
-        const combined = [...teamAStarters, ...teamBStarters];
-        for (const subId of [...teamASubs, ...teamBSubs]) {
-          if (combined.length >= 14) break;
-          if (!combined.includes(subId)) {
-            combined.push(subId);
-          }
-        }
-
-        if (combined.length > 0) {
-          combined.forEach((id) => attendingPlayerIds.add(id));
-          if (savedLineup.teamA?.starterIds?.[0]) lineupGkIds.add(savedLineup.teamA.starterIds[0]);
-          if (savedLineup.teamB?.starterIds?.[0]) lineupGkIds.add(savedLineup.teamB.starterIds[0]);
-        }
-      }
-    } catch (e) {
-      console.warn('Error reading saved lineup for finance sync', e);
-    }
-
-    if (attendingPlayerIds.size === 0) {
-      players.slice(0, 14).forEach((p) => attendingPlayerIds.add(p.id));
-    }
-
-    const globalGkIds = new Set(players.filter((p) => isGoalkeeper(p)).map((p) => p.id));
-
-    players.forEach((p) => {
-      const prevDebt = Number(session.records[p.id]?.previousDebt) || 0;
-      const isAttending = attendingPlayerIds.has(p.id);
-      const isGK = isAttending && (lineupGkIds.has(p.id) || globalGkIds.has(p.id));
-
-      const status: PlayerAttendanceStatus = !isAttending
-        ? 'absent'
-        : isGK
-        ? 'exempt'
-        : 'attended';
-
-      const baseFee = status === 'attended' ? stdFee : 0;
-      const totalReq = baseFee + prevDebt;
-      const paid = status === 'attended' ? stdFee : 0;
-      const currentDebt = Math.max(0, totalReq - paid);
-
-      updatedRecords[p.id] = {
-        playerId: p.id,
-        playerName: p.name,
-        attended: status !== 'absent',
-        status: status,
-        isExempt: isGK,
-        standardFee: baseFee,
-        previousDebt: prevDebt,
-        totalRequired: totalReq,
-        paidAmount: paid,
-        currentDebt: currentDebt,
-        isSettled: currentDebt === 0,
-        note: isGK ? 'بەخشراو (گۆڵچی)' : status === 'absent' ? 'نەهاتووە' : ''
-      };
-    });
-
-    updateSingleSession({
-      ...session,
-      records: updatedRecords
-    });
-  };
-
-  const handleExemptGoalkeepers = (tuesdayDate: string) => {
-    const session = sessionMap.get(tuesdayDate) || createInitialSession(tuesdayDate, players);
-    const updatedRecords = { ...session.records };
-
-    players.forEach((p) => {
-      if (isGoalkeeper(p)) {
-        const prevDebt = session.records[p.id]?.previousDebt || 0;
-        updatedRecords[p.id] = {
-          ...(updatedRecords[p.id] || {
-            playerId: p.id,
-            playerName: p.name,
-            attended: true,
-            standardFee: 0,
-            previousDebt: prevDebt,
-            totalRequired: prevDebt,
-            paidAmount: 0,
-            currentDebt: prevDebt,
-            isSettled: prevDebt === 0,
-          }),
-          status: 'exempt',
-          isExempt: true,
-          attended: true,
-          standardFee: 0,
-          totalRequired: prevDebt,
-          paidAmount: 0,
-          currentDebt: prevDebt,
-          isSettled: prevDebt === 0,
-          note: 'بەخشراو (گۆڵچی)'
-        };
-      }
-    });
-
-    updateSingleSession({
-      ...session,
-      records: updatedRecords
-    });
+  const handleToggleSessionCancelled = (tuesdayDate: string) => {
+    const session = sessionMap.get(tuesdayDate) || createInitialSession(tuesdayDate);
+    updateSingleSession({ ...session, isCancelled: !session.isCancelled });
   };
 
   const handlePitchCostChange = (val: number) => {
+    if (currentSession.isCancelled) return;
     updateSingleSession({
       ...currentSession,
-      pitchCost: Math.max(0, val)
+      pitchCost: normalizeAmount(val)
     });
   };
 
   const handleStandardFeeChange = (val: number) => {
-    const newFee = Math.max(0, val);
+    if (currentSession.isCancelled) return;
+    const newFee = normalizeAmount(val);
     const updatedRecords: Record<string, PlayerFinanceRecord> = {};
 
     (Object.entries(currentSession.records) as [string, PlayerFinanceRecord][]).forEach(([pId, r]) => {
-      const isAttended = r.status === 'attended';
+      const isAttended = getFinanceRecordStatus(r) === 'attended';
       const baseFee = isAttended ? newFee : 0;
-      const totalReq = baseFee + r.previousDebt;
-      const currentDebt = Math.max(0, totalReq - r.paidAmount);
+      const totalReq = baseFee + (Number(r.previousDebt) || 0);
+      const currentDebt =       isAttended && r.paidAmount == null
+        ? (Number(r.previousDebt) || 0)
+        : Math.max(0, totalReq - (Number(r.paidAmount) || 0));
       updatedRecords[pId] = {
         ...r,
         standardFee: baseFee,
         totalRequired: totalReq,
         currentDebt: currentDebt,
-        isSettled: currentDebt === 0
+        isSettled: (!isAttended || r.paidAmount != null) && currentDebt === 0
       };
     });
 
@@ -733,10 +525,11 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
   };
 
   const handleAddExpense = () => {
+    if (currentSession.isCancelled) return;
     const newExp: ExpenseItem = {
       id: `exp_${Date.now()}`,
       title: 'کڕینی تۆپ یان ئاو',
-      amount: 5000
+      amount: 0
     };
 
     updateSingleSession({
@@ -746,8 +539,9 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
   };
 
   const handleUpdateExpense = (id: string, title: string, amount: number) => {
+    if (currentSession.isCancelled) return;
     const updated = (currentSession.otherExpenses || []).map((exp) => 
-      exp.id === id ? { ...exp, title, amount: Math.max(0, amount) } : exp
+      exp.id === id ? { ...exp, title, amount: normalizeAmount(amount) } : exp
     );
     updateSingleSession({
       ...currentSession,
@@ -756,6 +550,7 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
   };
 
   const handleDeleteExpense = (id: string) => {
+    if (currentSession.isCancelled) return;
     const updated = (currentSession.otherExpenses || []).filter((exp) => exp.id !== id);
     updateSingleSession({
       ...currentSession,
@@ -793,25 +588,28 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
 
   const playerMatrixStats = useMemo(() => {
     const stats: Record<string, { totalPaid: number; totalDebt: number; matchCount: number; exemptCount: number; absentCount: number }> = {};
-    
+
     players.forEach((p) => {
       stats[p.id] = { totalPaid: 0, totalDebt: 0, matchCount: 0, exemptCount: 0, absentCount: 0 };
     });
 
     matrixTuesdays.forEach((tDate) => {
       const session = sessionMap.get(tDate);
-      if (session) {
+      if (session && !session.isCancelled) {
         players.forEach((p) => {
           const rec = session.records[p.id];
           if (rec) {
-            stats[p.id].totalPaid += Number(rec.paidAmount) || 0;
-            stats[p.id].totalDebt += Number(rec.currentDebt) || 0;
-            if (rec.status === 'exempt' || rec.isExempt) {
+            const status = getFinanceRecordStatus(rec);
+            if (status === 'pending') return;
+            if (rec.paidAmount !== null && Number.isFinite(Number(rec.paidAmount))) {
+              stats[p.id].totalPaid += Number(rec.paidAmount);
+            }
+            if (status === 'exempt') {
               stats[p.id].exemptCount += 1;
               stats[p.id].matchCount += 1;
-            } else if (rec.status === 'absent' || (!rec.attended && !rec.isExempt)) {
+            } else if (status === 'absent') {
               stats[p.id].absentCount += 1;
-            } else {
+            } else if (status === 'attended') {
               stats[p.id].matchCount += 1;
             }
           }
@@ -819,27 +617,39 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
       }
     });
 
+    const debtCutoff = matrixTuesdays.reduce((latest, date) => date > latest ? date : latest, '');
+    persistedSessions
+      .filter((session) => !session.isCancelled && session.date <= debtCutoff)
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .forEach((session) => {
+        (Object.values(session.records || {}) as PlayerFinanceRecord[]).forEach((record) => {
+          if (getFinanceRecordStatus(record) !== 'pending' && stats[record.playerId]) {
+            stats[record.playerId].totalDebt = Number(record.currentDebt) || 0;
+          }
+        });
+      });
+
     return stats;
-  }, [players, matrixTuesdays, sessionMap]);
+  }, [players, matrixTuesdays, sessionMap, persistedSessions]);
 
   const columnMatrixTotals = useMemo(() => {
     const totals: Record<string, { totalCollected: number; pitchCost: number; net: number; attendedCount: number; payingCount: number; exemptCount: number; absentCount: number }> = {};
 
     matrixTuesdays.forEach((tDate) => {
-      const session = sessionMap.get(tDate) || createInitialSession(tDate, players);
+      const session = sessionMap.get(tDate) || createInitialSession(tDate);
       let collected = 0;
       let attended = 0;
       let paying = 0;
       let exempt = 0;
       let absent = 0;
 
-      (Object.values(session.records || {}) as PlayerFinanceRecord[]).forEach((rec) => {
-        const isEx = rec.status === 'exempt' || rec.isExempt;
-        const isAb = rec.status === 'absent' || (!rec.attended && !isEx);
+      if (!session.isCancelled) (Object.values(session.records || {}) as PlayerFinanceRecord[]).forEach((rec) => {
+        const status = getFinanceRecordStatus(rec);
+        if (status === 'pending') return;
 
-        if (isAb) {
+        if (status === 'absent') {
           absent++;
-        } else if (isEx) {
+        } else if (status === 'exempt') {
           attended++;
           exempt++;
         } else {
@@ -847,11 +657,13 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
           paying++;
         }
 
-        collected += Number(rec.paidAmount) || 0;
+        if (rec.paidAmount !== null && Number.isFinite(Number(rec.paidAmount))) {
+          collected += Number(rec.paidAmount);
+        }
       });
 
-      const pitch = Number(session.pitchCost) || 0;
-      const other = (session.otherExpenses || []).reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+      const pitch = session.isCancelled ? 0 : Number(session.pitchCost) || 0;
+      const other = session.isCancelled ? 0 : (session.otherExpenses || []).reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
       const totalExp = pitch + other;
 
       totals[tDate] = {
@@ -888,7 +700,7 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
 
   return (
     <div 
-      className={`space-y-6 rounded-3xl p-4 sm:p-6 transition-colors duration-300 border ${
+      className={`min-w-0 space-y-6 rounded-3xl p-3 sm:p-6 transition-colors duration-300 border ${
         isDark ? 'border-slate-800 shadow-2xl' : 'border-slate-200/90 shadow-sm'
       }`}
       style={{ 
@@ -1068,18 +880,18 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
                   className="text-xs mt-1 font-medium"
                   style={{ color: activeSubtextColor }}
                 >
-                  تۆمارکردنی پارەی ١٤ یاریزانی ئامادەبوو، بەخشینی گۆڵچییەکان، یاریزانی نەهاتوو (بێ پارە)، وەصڵی ساحە و ڕاپۆرتی کۆتایی سندووق.
+                  تۆمارکردنی دەستی پارەی کۆکراوە دوای یاری، دۆخی بەخشراو/نەهاتوو، هەفتەی هەڵوەشاوە و ڕاپۆرتی ڕاستەقینەی سندووق.
                 </p>
               </div>
             </div>
           </div>
 
-          <div className={`flex items-center gap-2 p-1.5 rounded-2xl border self-start lg:self-auto ${
+          <div className={`w-full sm:w-auto flex flex-wrap items-center gap-2 p-1.5 rounded-2xl border self-start lg:self-auto ${
             isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'
           }`}>
             <button
               onClick={() => setViewMode('matrix')}
-              className={`px-4 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 transition cursor-pointer ${
+              className={`min-w-0 flex-1 sm:flex-none justify-center px-2 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-black flex items-center gap-1.5 transition cursor-pointer ${
                 viewMode === 'matrix'
                   ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
                   : (isDark ? 'text-slate-400 hover:text-white' : 'text-slate-600 hover:text-slate-900')
@@ -1091,7 +903,7 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
 
             <button
               onClick={() => setViewMode('single')}
-              className={`px-4 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 transition cursor-pointer ${
+              className={`min-w-0 flex-1 sm:flex-none justify-center px-2 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-black flex items-center gap-1.5 transition cursor-pointer ${
                 viewMode === 'single'
                   ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
                   : (isDark ? 'text-slate-400 hover:text-white' : 'text-slate-600 hover:text-slate-900')
@@ -1171,7 +983,7 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
           </div>
           <div className="flex items-center justify-between mt-1.5">
             <p className={`text-[11px] font-medium ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-              کرێی بڕاوەی یاریگا (Pitch Rent)
+              کۆی کرێی یاریگا • دەستکاری بۆ {formatDisplayDate(selectedDate)}
             </p>
             <span className="text-[10px] text-blue-500/80 font-bold hidden sm:inline-block">
               بۆ دەستکاری کلیک بکە 👆
@@ -1221,7 +1033,7 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
           </div>
           <div className="flex items-center justify-between mt-1.5">
             <p className={`text-[11px] font-medium ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-              تۆپ، ئاو و مەساریف (Expenses)
+              کۆی خەرجی • دەستکاری بۆ {formatDisplayDate(selectedDate)}
             </p>
             <span className="text-[10px] text-amber-500/80 font-bold hidden sm:inline-block">
               بۆ دەستکاری کلیک بکە 👆
@@ -1326,7 +1138,7 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 self-end md:self-auto flex-wrap">
+        <div className="w-full md:w-auto flex items-center justify-start md:justify-end gap-2 md:self-auto flex-wrap">
           
           <button
             onClick={openEditPlayerFeeModal}
@@ -1334,7 +1146,7 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
             title="گۆڕینی بڕی پارەی یاریزان"
           >
             <Edit3 className="w-3.5 h-3.5" />
-            <span>بڕی پارەی یاریزان ({formatCurrency(currentSession.standardFeePerPlayer || 5000)})</span>
+            <span>بڕی پێویست بۆ هەفتەی هەڵبژێردراو ({currentSession.standardFeePerPlayer > 0 ? formatCurrency(currentSession.standardFeePerPlayer) : 'دیارینەکراو'})</span>
           </button>
 
           <button
@@ -1388,91 +1200,109 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
               
               <button
                 type="button"
+                disabled={currentSession.isCancelled}
                 onClick={openEditPlayerFeeModal}
-                className="flex items-center gap-1.5 text-emerald-400 font-bold px-2 py-0.5 rounded-lg bg-emerald-950/80 border border-emerald-700/60 hover:bg-emerald-900 transition cursor-pointer"
+                className="flex items-center gap-1.5 text-emerald-400 font-bold px-2 py-0.5 rounded-lg bg-emerald-950/80 border border-emerald-700/60 hover:bg-emerald-900 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 title="کلیک بکە بۆ گۆڕینی بڕی پارەی یاریزان"
               >
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-                <span>هاتووە ({formatCurrency(currentSession.standardFeePerPlayer || 5000)})</span>
+                <span>بڕی پێویست بۆ {formatDisplayDate(selectedDate)} ({currentSession.standardFeePerPlayer > 0 ? formatCurrency(currentSession.standardFeePerPlayer) : 'دیارینەکراو'})</span>
                 <Edit3 className="w-3 h-3 text-emerald-400 mr-1" />
               </button>
 
+              <span className={`flex items-center gap-1.5 font-bold px-2 py-0.5 rounded-lg border ${
+                isDark ? 'text-amber-300 bg-amber-950/30 border-amber-800/50' : 'text-amber-800 bg-amber-50 border-amber-200'
+              }`}>
+                <span>بەتاڵ / چاوەڕوانی تۆمارکردنی دوای یاری</span>
+              </span>
+
               <span className="flex items-center gap-1.5 text-cyan-300 font-bold px-2 py-0.5 rounded-lg bg-cyan-950/40 border border-cyan-800/40">
                 <span className="w-2.5 h-2.5 rounded-full bg-cyan-500"></span>
-                <span>بەخشراو 🧤 (گۆڵچی / ٠ د.ع)</span>
+                <span>بەخشراو (بە ڕوونی دیاریکراو)</span>
               </span>
 
               <span className={`flex items-center gap-1.5 font-bold px-2 py-0.5 rounded-lg border ${
                 isDark ? 'text-slate-400 bg-slate-950 border-slate-800' : 'text-slate-600 bg-slate-100 border-slate-200'
               }`}>
                 <span className="w-2.5 h-2.5 rounded-full bg-slate-500"></span>
-                <span>نەهاتووە (٠ د.ع - بێ قەرز)</span>
+                <span>نەهاتووە (بە ڕوونی دیاریکراو)</span>
               </span>
             </div>
 
             <div className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-              💡 تەنها ئەو ١٤ یاریزانەی هاتوون پارە دەدەن، گۆڵچییەکان بەخشراون لە پارەدان.
+              💡 هیچ پارەیەک تا کاتێک بە دەست تۆمار نەکرێت زیاد ناکرێت؛ هەفتەی هەڵوەشاوە لە هەژمارەکاندا صفرە.
             </div>
           </div>
 
-          <div className={`overflow-hidden rounded-3xl border transition-colors ${
+          <div className={`rounded-3xl border transition-colors ${
             isDark ? 'border-slate-800 bg-slate-900 shadow-2xl' : 'border-slate-200/90 bg-white/95 shadow-sm'
           }`}>
-            <div className="overflow-x-auto">
-              <table className="w-full text-right text-xs border-collapse">
+            <div className="isolate overflow-x-auto overscroll-x-contain touch-pan-x-y rounded-3xl">
+              <table className="w-full min-w-max text-right text-xs border-separate border-spacing-0">
                 
                 <thead>
                   <tr className={`border-b text-[11px] font-black ${
                     isDark ? 'bg-slate-950 text-slate-300 border-slate-800' : 'bg-slate-100 text-slate-800 border-slate-200'
                   }`}>
-                    <th className={`py-4 px-3 w-10 text-center border-l ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>#</th>
-                    <th className={`py-4 px-4 min-w-[210px] border-l ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
+                    <th className={`sticky right-0 z-40 py-4 px-3 w-10 text-center border-l bg-clip-padding ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'}`}>#</th>
+                    <th className={`sticky right-10 z-30 py-4 px-4 min-w-[210px] border-l bg-clip-padding ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'}`}>
                       ناوی یاریزان (Player Profile)
                     </th>
 
                     {matrixTuesdays.map((tDate) => {
                       const colInfo = columnMatrixTotals[tDate] || { attendedCount: 0, payingCount: 0, exemptCount: 0, absentCount: 0 };
                       const s = sessionMap.get(tDate);
-                      const currentFee = s?.standardFeePerPlayer || 5000;
 
                       return (
                         <th key={tDate} className={`py-3 px-3 text-center min-w-[150px] border-l ${
                           isDark ? 'border-slate-800 bg-slate-950/90' : 'border-slate-200 bg-slate-100/90'
                         }`}>
-                          <div className="font-mono text-emerald-500 font-black text-xs">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedDate(tDate)}
+                            aria-pressed={selectedDate === tDate}
+                            className={`font-mono font-black text-xs ${
+                              selectedDate === tDate ? 'text-amber-500 underline underline-offset-2' : 'text-emerald-500'
+                            }`}
+                            title="هەڵبژاردنی ئەم سێشەممە بۆ دەستکاری خەرج و بڕی پێویست"
+                          >
                             {formatDisplayDate(tDate)}
-                          </div>
+                          </button>
                           <div className={`text-[10px] font-medium mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                            سێشەممە ({tDate.split('-')[2]})
+                            سێشەممە ({isolateLtr(tDate.split('-')[2])})
                           </div>
+                          {selectedDate === tDate && (
+                            <div className="text-[9px] text-amber-500 font-bold">هەفتەی هەڵبژێردراو بۆ خەرج</div>
+                          )}
 
-                          <div className="mt-1 flex items-center justify-center gap-1 text-[10px] font-bold">
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800/50">
-                              {colInfo.attendedCount} ئامادە
+                          {s?.isCancelled ? (
+                            <span className="mt-1 inline-block px-1.5 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-800/50 text-[10px] font-black">
+                              هەفتەی بێ یاری / هەڵوەشاوە
                             </span>
-                            {colInfo.exemptCount > 0 && (
-                              <span className="px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800/50" title="گۆڵچی بەخشراو">
-                                🧤 {colInfo.exemptCount}
+                          ) : (
+                            <div className="mt-1 flex items-center justify-center gap-1 text-[10px] font-bold">
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800/50">
+                                {colInfo.attendedCount} ئامادە
                               </span>
-                            )}
-                          </div>
+                              {colInfo.exemptCount > 0 && (
+                                <span className="px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800/50" title="بەخشراو">
+                                  🧤 {colInfo.exemptCount}
+                                </span>
+                              )}
+                            </div>
+                          )}
                           
                           <div className="mt-1.5 flex items-center justify-center gap-1 flex-wrap">
                             <button
                               type="button"
-                              onClick={() => handleSet14AttendeesForTuesday(tDate)}
+                              onClick={() => handleToggleSessionCancelled(tDate)}
                               className={`px-1.5 py-0.5 rounded text-[9px] font-bold border transition cursor-pointer ${
-                                isDark ? 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700' : 'bg-slate-200 hover:bg-slate-300 text-slate-700 border-slate-300'
+                                s?.isCancelled
+                                  ? 'bg-rose-950 hover:bg-rose-900 text-rose-300 border-rose-700'
+                                  : isDark ? 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700' : 'bg-slate-200 hover:bg-slate-300 text-slate-700 border-slate-300'
                               }`}
                             >
-                              ١٤ یاریزان
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleExemptGoalkeepers(tDate)}
-                              className="px-1.5 py-0.5 rounded bg-cyan-950 hover:bg-cyan-900 text-cyan-300 text-[9px] font-bold border border-cyan-800/60 transition cursor-pointer"
-                            >
-                              بەخشینی گۆڵچی
+                              {s?.isCancelled ? 'گەڕاندنەوەی هەفتە' : 'یاری نەکرێ / هەڵوەشاوە'}
                             </button>
                           </div>
                         </th>
@@ -1506,24 +1336,26 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
                       const isGK = isGoalkeeper(player);
 
                       return (
-                        <tr key={player.id} className={`transition-colors ${isDark ? 'hover:bg-slate-800/50' : 'hover:bg-slate-50'}`}>
-                          <td className={`py-3 px-3 text-center font-mono text-[11px] border-l ${
-                            isDark ? 'text-slate-500 border-slate-800' : 'text-slate-400 border-slate-200'
+                        <tr key={player.id} className={`group ${isDark ? 'hover:bg-slate-800/50' : 'hover:bg-slate-50'}`}>
+                          <td className={`sticky right-0 z-40 w-10 min-w-10 py-3 px-2 text-center font-mono text-[11px] border-l bg-clip-padding ${
+                            isDark ? 'bg-slate-900 group-hover:bg-slate-800 text-slate-300 border-slate-800' : 'bg-white group-hover:bg-slate-50 text-slate-700 border-slate-200'
                           }`}>
                             {idx + 1}
                           </td>
 
-                          <td className={`py-3 px-4 border-l ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
+                          <td className={`sticky right-10 z-30 py-3 px-4 border-l bg-clip-padding ${
+                            isDark ? 'bg-slate-900 group-hover:bg-slate-800 border-slate-800' : 'bg-white group-hover:bg-slate-50 border-slate-200'
+                          }`}>
                             <div className="flex items-center gap-3">
-                              <div className={`w-8 h-8 rounded-xl overflow-hidden border flex items-center justify-center font-bold text-white text-xs shrink-0 shadow-sm ${
+                              <PlayerAvatar
+                                name={player.name}
+                                src={player.avatar}
+                                size={32}
+                                fallbackText={isGK ? '🧤' : player.name.slice(0, 2)}
+                                className={`w-8 h-8 rounded-xl border font-bold text-white text-xs shadow-sm ${
                                 isGK ? 'bg-cyan-950 border-cyan-500/50 text-cyan-300' : (isDark ? 'bg-slate-800 border-slate-700' : 'bg-slate-700 border-slate-600')
-                              }`}>
-                                {player.avatar ? (
-                                  <img src={player.avatar} alt={player.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                                ) : (
-                                  isGK ? '🧤' : player.name.slice(0, 2)
-                                )}
-                              </div>
+                                }`}
+                              />
                               <div>
                                 <div className="flex items-center gap-1.5">
                                   <span className="font-extrabold text-sm" style={{ color: activeTextColor }}>
@@ -1547,10 +1379,10 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
                           {matrixTuesdays.map((tDate) => {
                             const session = sessionMap.get(tDate);
                             const rec = session?.records[player.id];
-                            const status = rec?.status || (rec?.isExempt ? 'exempt' : rec?.attended ? 'attended' : 'absent');
-                            const paidVal = rec ? Number(rec.paidAmount) || 0 : 0;
-                            const stdFee = session?.standardFeePerPlayer || 5000;
-                            const isPaidFull = status === 'attended' && paidVal >= stdFee;
+                            const status = rec ? getFinanceRecordStatus(rec) : 'pending';
+                            const paidVal = rec?.paidAmount ?? null;
+                            const stdFee = session?.standardFeePerPlayer || 0;
+                            const isPaidFull = status === 'attended' && paidVal !== null && stdFee > 0 && paidVal >= stdFee;
                             const isExempt = status === 'exempt';
                             const isAbsent = status === 'absent';
                             const isUnpaidAttended = status === 'attended' && paidVal === 0;
@@ -1558,7 +1390,7 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
                             return (
                               <td 
                                 key={tDate} 
-                                className={`py-2 px-2 text-center border-l transition-colors ${
+                                className={`py-2 px-2 text-center border-l ${
                                   isDark ? 'border-slate-800' : 'border-slate-200'
                                 } ${
                                   isExempt
@@ -1572,10 +1404,13 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
                                     : (isDark ? 'bg-amber-950/25 hover:bg-amber-950/40' : 'bg-amber-50/40 hover:bg-amber-50/70')
                                 }`}
                               >
-                                <div className="flex flex-col items-center justify-center gap-1">
+                                {session?.isCancelled ? (
+                                  <span className="text-[10px] font-black text-rose-500">یاری نەکراوە</span>
+                                ) : <div className="flex flex-col items-center justify-center gap-1">
                                   <select
                                     value={status}
                                     onChange={(e) => handlePlayerStatusChange(player.id, tDate, e.target.value as PlayerAttendanceStatus)}
+                                    disabled={session?.isCancelled}
                                     className={`w-28 rounded-lg px-1.5 py-1 text-[11px] font-black border text-center cursor-pointer transition ${
                                       isExempt
                                         ? (isDark ? 'bg-cyan-950 text-cyan-300 border-cyan-600/70' : 'bg-cyan-50 text-cyan-800 border-cyan-300')
@@ -1586,32 +1421,38 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
                                         : (isDark ? 'bg-rose-950 text-rose-300 border-rose-600/70' : 'bg-rose-50 text-rose-800 border-rose-300')
                                     }`}
                                   >
+                                    <option value="pending">بەتاڵ / چاوەڕوانی تۆمار</option>
                                     <option value="attended">✅ هاتووە</option>
-                                    <option value="exempt">🧤 بەخشراو (گۆڵچی)</option>
+                                    <option value="exempt">بەخشراو</option>
                                     <option value="absent">❌ نەهاتووە</option>
                                   </select>
 
                                   {status === 'attended' ? (
                                     <div className="flex items-center gap-1">
-                                      <input
-                                        type="number"
-                                        step="500"
-                                        min="0"
+                                      <FinanceAmountInput
+                                        key={`${tDate}-${player.id}`}
                                         value={paidVal}
-                                        onChange={(e) => handleMatrixPaymentChange(player.id, tDate, Number(e.target.value))}
+                                        emptyValue={null}
+                                        placeholder="بەتاڵ"
+                                        onAmountChange={(amount) => handleMatrixPaymentChange(player.id, tDate, amount)}
+                                        disabled={session?.isCancelled}
                                         className={`w-20 rounded-lg px-1.5 py-0.5 text-center font-mono font-black text-xs border focus:outline-none transition ${
                                           isPaidFull
                                             ? (isDark ? 'bg-emerald-950/80 border-emerald-500/60 text-emerald-300' : 'bg-white border-emerald-400 text-emerald-700 shadow-xs')
+                                            : paidVal === null
+                                            ? (isDark ? 'bg-slate-950 border-slate-700 text-slate-300' : 'bg-white border-slate-300 text-slate-700')
                                             : (isDark ? 'bg-rose-950/80 border-rose-500/60 text-rose-300' : 'bg-white border-rose-400 text-rose-700 shadow-xs')
                                         }`}
                                       />
                                     </div>
                                   ) : isExempt ? (
-                                    <span className="text-[10px] text-cyan-600 dark:text-cyan-400 font-bold font-mono">٠ د.ع (بەخشراو)</span>
+                                    <span className="text-[10px] text-cyan-600 dark:text-cyan-400 font-bold font-mono">بەخشراو</span>
+                                  ) : isAbsent ? (
+                                    <span className={`text-[10px] font-medium font-mono ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>نەهاتووە</span>
                                   ) : (
-                                    <span className={`text-[10px] font-medium font-mono ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>٠ د.ع (نەهاتوو)</span>
+                                    <span className={`text-[10px] font-medium font-mono ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>چاوەڕوانی تۆمارکردن</span>
                                   )}
-                                </div>
+                                </div>}
                               </td>
                             );
                           })}
@@ -1730,32 +1571,26 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
 
             <div className="flex items-center gap-2 flex-wrap">
               <button
-                onClick={() => handleSet14AttendeesForTuesday(selectedDate)}
+                onClick={() => handleToggleSessionCancelled(selectedDate)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1 cursor-pointer transition ${
-                  isDark ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
+                  currentSession.isCancelled
+                    ? 'bg-rose-950 hover:bg-rose-900 text-rose-300 border-rose-700'
+                    : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
                 }`}
               >
-                <Users className="w-3.5 h-3.5 text-emerald-500" />
-                <span>دیاریکردنی ١٤ یاریزانی ئەم هەفتەیە</span>
-              </button>
-
-              <button
-                onClick={() => handleExemptGoalkeepers(selectedDate)}
-                className="px-3 py-1.5 rounded-xl bg-cyan-950 hover:bg-cyan-900 text-cyan-300 text-xs font-bold border border-cyan-800 flex items-center gap-1 cursor-pointer"
-              >
-                <ShieldCheck className="w-3.5 h-3.5 text-cyan-400" />
-                <span>بەخشینی ٢ گۆڵچی</span>
+                <AlertTriangle className="w-3.5 h-3.5" />
+                <span>{currentSession.isCancelled ? 'گەڕاندنەوەی هەفتە' : 'یاری نەکرێ / هەڵوەشاوە'}</span>
               </button>
             </div>
 
             <div className="flex items-center gap-3">
               <div className="flex items-center gap-1.5 text-xs">
                 <span className={isDark ? 'text-slate-400' : 'text-slate-600'}>تێچووی یاریزان:</span>
-                <input
-                  type="number"
-                  step="500"
+                <FinanceAmountInput
+                  key={`fee-${selectedDate}`}
                   value={currentSession.standardFeePerPlayer}
-                  onChange={(e) => handleStandardFeeChange(Number(e.target.value))}
+                  disabled={currentSession.isCancelled}
+                  onAmountChange={(amount) => handleStandardFeeChange(amount ?? 0)}
                   className={`w-20 border rounded-lg px-2 py-1 text-xs font-bold text-center ${
                     isDark ? 'bg-slate-950 border-slate-700 text-emerald-400' : 'bg-white border-slate-300 text-emerald-600'
                   }`}
@@ -1764,11 +1599,11 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
 
               <div className="flex items-center gap-1.5 text-xs">
                 <span className={isDark ? 'text-slate-400' : 'text-slate-600'}>کرێی یاریگا:</span>
-                <input
-                  type="number"
-                  step="1000"
+                <FinanceAmountInput
+                  key={`pitch-${selectedDate}`}
                   value={currentSession.pitchCost}
-                  onChange={(e) => handlePitchCostChange(Number(e.target.value))}
+                  disabled={currentSession.isCancelled}
+                  onAmountChange={(amount) => handlePitchCostChange(amount ?? 0)}
                   className={`w-24 border rounded-lg px-2 py-1 text-xs font-bold text-center ${
                     isDark ? 'bg-slate-950 border-slate-700 text-blue-400' : 'bg-white border-slate-300 text-blue-600'
                   }`}
@@ -1787,6 +1622,7 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
               </h3>
               <button
                 onClick={handleAddExpense}
+                disabled={currentSession.isCancelled}
                 className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 border border-amber-500/40 text-xs font-bold flex items-center gap-1 transition cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -1795,7 +1631,9 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-              {(!currentSession.otherExpenses || currentSession.otherExpenses.length === 0) ? (
+              {currentSession.isCancelled ? (
+                <div className="text-xs py-2 text-rose-500">هەفتەی هەڵوەشاوەیە؛ خەرجییەکان لە کۆی دارایی ناژمێردرێن.</div>
+              ) : (!currentSession.otherExpenses || currentSession.otherExpenses.length === 0) ? (
                 <div className={`text-xs py-2 ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>هیچ خەرجییەکی تر نییە.</div>
               ) : (
                 currentSession.otherExpenses.map((exp) => (
@@ -1810,16 +1648,19 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
                         isDark ? 'bg-slate-900 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'
                       }`}
                     />
-                    <input
-                      type="number"
+                    <FinanceAmountInput
+                      key={exp.id}
                       value={exp.amount}
-                      onChange={(e) => handleUpdateExpense(exp.id, exp.title, Number(e.target.value))}
+                      placeholder="بڕ"
+                      disabled={currentSession.isCancelled}
+                      onAmountChange={(amount) => handleUpdateExpense(exp.id, exp.title, amount ?? 0)}
                       className={`w-24 border rounded-lg px-2 py-1 text-xs font-bold text-center ${
                         isDark ? 'bg-slate-900 border-slate-700 text-amber-400' : 'bg-white border-slate-300 text-amber-600'
                       }`}
                     />
                     <button
                       onClick={() => handleDeleteExpense(exp.id)}
+                      disabled={currentSession.isCancelled}
                       className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -1830,11 +1671,11 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
             </div>
           </div>
 
-          <div className={`overflow-hidden rounded-3xl border transition-colors ${
+          <div className={`rounded-3xl border transition-colors ${
             isDark ? 'border-slate-800 bg-slate-900 shadow-xl' : 'border-slate-200/90 bg-white/95 shadow-sm'
           }`}>
-            <div className="overflow-x-auto">
-              <table className="w-full text-right text-xs">
+            <div className="overflow-x-auto overscroll-x-contain touch-pan-x-y rounded-3xl">
+              <table className="w-full min-w-[640px] text-right text-xs">
                 <thead>
                   <tr className={`border-b text-[11px] font-bold ${
                     isDark ? 'bg-slate-950 text-slate-400 border-slate-800' : 'bg-slate-100 text-slate-600 border-slate-200'
@@ -1848,63 +1689,85 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
                   </tr>
                 </thead>
                 <tbody className={`divide-y ${isDark ? 'divide-slate-800' : 'divide-slate-200'}`}>
-                  {players.map((p, idx) => {
+                  {currentSession.isCancelled ? (
+                    <tr>
+                      <td colSpan={6} className="py-8 text-center font-bold text-rose-500">
+                        هەفتەی بێ یاری / هەڵوەشاوە — داهات، قەرز و خەرجییەکانی ئەم دانیشتنە سفرن.
+                      </td>
+                    </tr>
+                  ) : players.map((p, idx) => {
                     const rec = currentSession.records[p.id];
-                    const status = rec?.status || (rec?.isExempt ? 'exempt' : rec?.attended ? 'attended' : 'absent');
-                    const paid = rec ? rec.paidAmount : 0;
+                    const status = rec ? getFinanceRecordStatus(rec) : 'pending';
+                    const paid = rec?.paidAmount ?? null;
                     const debt = rec ? rec.currentDebt : 0;
                     const isGK = isGoalkeeper(p);
 
                     return (
                       <tr key={p.id} className={isDark ? 'hover:bg-slate-800/40' : 'hover:bg-slate-50'}>
-                        <td className={`py-3 px-4 text-center font-mono ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>{idx + 1}</td>
-                        <td className={`py-3 px-4 font-bold flex items-center gap-2 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                          <div className={`w-7 h-7 rounded-lg overflow-hidden border flex items-center justify-center text-xs ${
-                            isGK ? 'bg-cyan-950 border-cyan-500 text-cyan-300' : (isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-700 border-slate-600 text-white')
-                          }`}>
-                            {p.avatar ? <img src={p.avatar} alt={p.name} className="w-full h-full object-cover" /> : isGK ? '🧤' : p.name.slice(0, 2)}
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <span style={{ color: activeTextColor }}>{p.name}</span>
-                            {isGK && (
-                              <span className="px-1 py-0.2 rounded text-[9px] bg-cyan-950 text-cyan-300 border border-cyan-800 font-black">
-                                گۆڵچی
-                              </span>
-                            )}
+                        <td className={`py-3 px-4 text-center font-mono ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>{idx + 1}</td>
+                        <td className={`py-3 px-4 font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                          <div className="flex items-center gap-2">
+                            <PlayerAvatar
+                              name={p.name}
+                              src={p.avatar}
+                              size={28}
+                              fallbackText={isGK ? '🧤' : p.name.slice(0, 2)}
+                              className={`w-7 h-7 rounded-lg border text-xs ${
+                                isGK ? 'bg-cyan-950 border-cyan-500 text-cyan-300' : (isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-700 border-slate-600 text-white')
+                              }`}
+                            />
+                            <div className="flex items-center gap-1.5">
+                              <span style={{ color: activeTextColor }}>{p.name}</span>
+                              {isGK && (
+                                <span className="px-1 py-0.2 rounded text-[9px] bg-cyan-950 text-cyan-300 border border-cyan-800 font-black">
+                                  گۆڵچی
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </td>
                         <td className="py-3 px-3 text-center">
                           <select
                             value={status}
                             onChange={(e) => handlePlayerStatusChange(p.id, selectedDate, e.target.value as PlayerAttendanceStatus)}
+                            disabled={currentSession.isCancelled}
                             className={`border rounded-xl px-2.5 py-1 text-xs font-bold cursor-pointer ${
                               isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-800'
                             }`}
                           >
+                            <option value="pending">بەتاڵ / چاوەڕوانی تۆمارکردن</option>
                             <option value="attended">✅ هاتووە (پارە دەدات)</option>
-                            <option value="exempt">🧤 بەخشراو (گۆڵچی / ٠ د.ع)</option>
+                            <option value="exempt">بەخشراو</option>
                             <option value="absent">❌ نەهاتووە (٠ د.ع)</option>
                           </select>
                         </td>
                         <td className="py-3 px-3 text-center font-mono font-black text-emerald-500">
                           {status === 'attended' ? (
-                            <input
-                              type="number"
-                              step="500"
+                            <FinanceAmountInput
+                              key={`payment-${selectedDate}-${p.id}`}
                               value={paid}
-                              onChange={(e) => handleMatrixPaymentChange(p.id, selectedDate, Number(e.target.value))}
+                              emptyValue={null}
+                              placeholder="بەتاڵ"
+                              disabled={currentSession.isCancelled}
+                              onAmountChange={(amount) => handleMatrixPaymentChange(p.id, selectedDate, amount)}
                               className={`w-24 border rounded-lg px-2 py-1 text-xs font-bold text-center ${
                                 isDark ? 'bg-slate-950 border-slate-700 text-emerald-400' : 'bg-white border-slate-300 text-emerald-600'
                               }`}
                             />
                           ) : status === 'exempt' ? (
-                            <span className="text-cyan-500 font-bold text-xs">٠ د.ع (بەخشراو)</span>
+                            <span className="text-cyan-500 font-bold text-xs">بەخشراو</span>
+                          ) : status === 'absent' ? (
+                            <span className={`font-bold text-xs ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>نەهاتووە</span>
                           ) : (
-                            <span className={`font-bold text-xs ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>٠ د.ع (نەهاتوو)</span>
+                            <span className={`font-bold text-xs ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>چاوەڕوانی تۆمارکردن / بەتاڵ</span>
                           )}
                         </td>
                         <td className="py-3 px-3 text-center font-mono font-black">
-                          {debt > 0 ? <span className="text-rose-500">{formatCurrency(debt)}</span> : <span className="text-emerald-500">0</span>}
+                          {status === 'pending' || (status === 'attended' && paid === null)
+                            ? <span className="text-slate-400">بەتاڵ</span>
+                            : debt > 0
+                            ? <span className="text-rose-500">{formatCurrency(debt)}</span>
+                            : <span className="text-emerald-500">0</span>}
                         </td>
                         <td className="py-3 px-3 text-center">
                           {status === 'exempt' ? (
@@ -1913,6 +1776,8 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
                             }`}>بەخشراو 🧤</span>
                           ) : status === 'absent' ? (
                             <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${isDark ? 'bg-slate-800 text-slate-400' : 'bg-slate-200 text-slate-600'}`}>نەهاتووە</span>
+                          ) : status === 'pending' ? (
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${isDark ? 'bg-amber-950 text-amber-300' : 'bg-amber-100 text-amber-800'}`}>چاوەڕوانی تۆمارکردن</span>
                           ) : debt > 0 ? (
                             <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                               isDark ? 'bg-rose-950 text-rose-300 border-rose-800' : 'bg-rose-100 text-rose-800 border-rose-300'
@@ -1999,40 +1864,21 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
             </div>
 
             <div className="mt-4 space-y-4">
-              <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-2xl border border-slate-800 text-xs font-bold">
-                <button
-                  type="button"
-                  onClick={() => setPlayerFeeApplyTarget('all')}
-                  className={`flex-1 py-2 rounded-xl transition cursor-pointer ${
-                    playerFeeApplyTarget === 'all' ? 'bg-emerald-600 text-white font-black shadow-md' : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  هەموو سێشەممەکان (گشتی)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPlayerFeeApplyTarget('single')}
-                  className={`flex-1 py-2 rounded-xl transition cursor-pointer ${
-                    playerFeeApplyTarget === 'single' ? 'bg-emerald-600 text-white font-black shadow-md' : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  تەنها ئەم سێشەممەیە ({formatDisplayDate(selectedDate)})
-                </button>
-              </div>
-
+              <p className="text-xs text-slate-400">
+                ئەم بڕە تەنها بۆ {formatDisplayDate(selectedDate)}یە و هیچ خانەیەکی پارە بە خۆکار پڕ ناکاتەوە.
+              </p>
               <div className="space-y-3">
                 <label className="block text-xs font-black text-slate-300">
                   بڕی پارەی پێویست بۆ هەر یاریزانێک (دینار):
                 </label>
                 <div className="relative">
                   <input
-                    type="number"
-                    step="500"
-                    min="0"
+                    type="text"
+                    inputMode="numeric"
                     value={customPlayerFeeInput}
-                    onChange={(e) => setCustomPlayerFeeInput(Number(e.target.value))}
+                    onChange={(e) => setCustomPlayerFeeInput(normalizeAmountInput(e.target.value))}
                     className="w-full bg-slate-950 border-2 border-emerald-500/50 focus:border-emerald-400 rounded-2xl px-4 py-3 text-xl font-mono font-black text-emerald-300 focus:outline-none tracking-wide"
-                    placeholder="5000"
+                    placeholder="بەتاڵ"
                     autoFocus
                   />
                   <span className="absolute left-4 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-500">
@@ -2046,9 +1892,9 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
                     <button
                       key={amt}
                       type="button"
-                      onClick={() => setCustomPlayerFeeInput(amt)}
+                      onClick={() => setCustomPlayerFeeInput(String(amt))}
                       className={`px-2.5 py-1 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                        customPlayerFeeInput === amt
+                        Number(customPlayerFeeInput) === amt
                           ? 'bg-emerald-500 text-slate-950 font-black border-emerald-400'
                           : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700'
                       }`}
@@ -2096,9 +1942,7 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
                     دەستکاریکردنی پارەی وەصڵی ساحە / یاریگا
                   </h3>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    {viewMode === 'matrix' 
-                      ? `بۆ مانگی ${selectedMonth > 0 ? KURDISH_MONTHS[selectedMonth - 1] : 'سێشەممەکان'} (${matrixTuesdays.length} سێشەممە)`
-                      : `بۆ سێشەممەی: ${formatKurdishDate(selectedDate)}`}
+                    تەنها بۆ سێشەممەی {formatKurdishDate(selectedDate)}؛ هەفتەکانی تر ناگۆڕدرێن.
                   </p>
                 </div>
               </div>
@@ -2110,166 +1954,19 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
               </button>
             </div>
 
-            {viewMode === 'matrix' && (
-              <div className="mt-4 flex items-center gap-1 bg-slate-950 p-1 rounded-2xl border border-slate-800 text-xs font-bold">
-                <button
-                  type="button"
-                  onClick={() => setPitchEditMode('total')}
-                  className={`flex-1 py-2 rounded-xl transition cursor-pointer ${
-                    pitchEditMode === 'total' ? 'bg-blue-600 text-white font-black shadow-md' : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  کۆی گشتی مانگانە (Total)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPitchEditMode('per_session')}
-                  className={`flex-1 py-2 rounded-xl transition cursor-pointer ${
-                    pitchEditMode === 'per_session' ? 'bg-blue-600 text-white font-black shadow-md' : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  بۆ هەر سێشەممەیەک (Per Week)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPitchEditMode('custom_sessions')}
-                  className={`flex-1 py-2 rounded-xl transition cursor-pointer ${
-                    pitchEditMode === 'custom_sessions' ? 'bg-blue-600 text-white font-black shadow-md' : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  دەستکاری سێشەممەکان (Custom)
-                </button>
-              </div>
-            )}
-
             <div className="mt-4 space-y-4">
-              
-              {pitchEditMode === 'total' && (
-                <div className="space-y-3">
-                  <label className="block text-xs font-black text-slate-300">
-                    بڕی پارەی کۆی گشتی کرێی یاریگا (دینار):
-                  </label>
-                  <div className="relative">
-                    <input
-                      type="number"
-                      step="5000"
-                      min="0"
-                      value={customPitchTotalInput}
-                      onChange={(e) => setCustomPitchTotalInput(Number(e.target.value))}
-                      className="w-full bg-slate-950 border-2 border-blue-500/50 focus:border-blue-400 rounded-2xl px-4 py-3 text-xl font-mono font-black text-blue-300 focus:outline-none tracking-wide"
-                      placeholder="150000"
-                      autoFocus
-                    />
-                    <span className="absolute left-4 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-500">
-                      د.ع
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                    <span className="text-[11px] font-bold text-slate-400">بڕی خێرا:</span>
-                    {[150000, 120000, 100000, 80000, 60000, 30000, 25000].map((amt) => (
-                      <button
-                        key={amt}
-                        type="button"
-                        onClick={() => setCustomPitchTotalInput(amt)}
-                        className={`px-2.5 py-1 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                          customPitchTotalInput === amt
-                            ? 'bg-blue-500 text-slate-950 font-black border-blue-400'
-                            : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700'
-                        }`}
-                      >
-                        {formatCurrency(amt)}
-                      </button>
-                    ))}
-                  </div>
-
-                  {viewMode === 'matrix' && matrixTuesdays.length > 0 && (
-                    <div className="p-3 bg-slate-950 rounded-2xl border border-slate-800 text-xs text-slate-400 flex items-center justify-between">
-                      <span>دابەشکراو بەسەر {matrixTuesdays.length} سێشەممە:</span>
-                      <span className="font-mono font-black text-blue-400">
-                        {formatCurrency(Math.round(customPitchTotalInput / matrixTuesdays.length))} / هەفتە
-                      </span>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {pitchEditMode === 'per_session' && (
-                <div className="space-y-3">
-                  <label className="block text-xs font-black text-slate-300">
-                    کرێی یاریگا بۆ هەر یەک سێشەممە (دینار):
-                  </label>
-                  <div className="relative">
-                    <input
-                      type="number"
-                      step="2500"
-                      min="0"
-                      value={customPitchPerSessionInput}
-                      onChange={(e) => setCustomPitchPerSessionInput(Number(e.target.value))}
-                      className="w-full bg-slate-950 border-2 border-blue-500/50 focus:border-blue-400 rounded-2xl px-4 py-3 text-xl font-mono font-black text-blue-300 focus:outline-none tracking-wide"
-                      placeholder="30000"
-                      autoFocus
-                    />
-                    <span className="absolute left-4 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-500">
-                      د.ع / هەفتە
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                    <span className="text-[11px] font-bold text-slate-400">بڕی خێرا:</span>
-                    {[37500, 30000, 25000, 20000, 40000, 50000].map((amt) => (
-                      <button
-                        key={amt}
-                        type="button"
-                        onClick={() => setCustomPitchPerSessionInput(amt)}
-                        className={`px-2.5 py-1 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                          customPitchPerSessionInput === amt
-                            ? 'bg-blue-500 text-slate-950 font-black border-blue-400'
-                            : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700'
-                        }`}
-                      >
-                        {formatCurrency(amt)}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="p-3 bg-slate-950 rounded-2xl border border-slate-800 text-xs text-slate-400 flex items-center justify-between">
-                    <span>کۆی گشتی بۆ {matrixTuesdays.length} سێشەممە دەبێتە:</span>
-                    <span className="font-mono font-black text-blue-400 text-sm">
-                      {formatCurrency(customPitchPerSessionInput * matrixTuesdays.length)}
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {pitchEditMode === 'custom_sessions' && (
-                <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                  <span className="block text-xs font-bold text-slate-400 mb-2">
-                    دەستکاریکردنی کرێی یاریگا بە جیا بۆ هەر سێشەممەیەک:
-                  </span>
-                  {matrixTuesdays.map((tDate) => (
-                    <div key={tDate} className="flex items-center justify-between bg-slate-950 p-2.5 rounded-2xl border border-slate-800">
-                      <span className="text-xs font-bold text-slate-300">
-                        سێشەممە {formatDisplayDate(tDate)}
-                      </span>
-                      <div className="flex items-center gap-1">
-                        <input
-                          type="number"
-                          step="1000"
-                          value={customPitchSessionMap[tDate] !== undefined ? customPitchSessionMap[tDate] : 25000}
-                          onChange={(e) => {
-                            const val = Number(e.target.value);
-                            setCustomPitchSessionMap((prev) => ({ ...prev, [tDate]: val }));
-                          }}
-                          className="w-28 bg-slate-900 border border-slate-700 rounded-xl px-2 py-1 text-xs text-blue-400 font-mono font-bold text-center"
-                        />
-                        <span className="text-[11px] text-slate-500">د.ع</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
+              <label className="block text-xs font-black text-slate-300">
+                کرێی ڕاستەقینەی یاریگا بۆ ئەم سێشەممەیە (دینار):
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={customPitchTotalInput}
+                onChange={(e) => setCustomPitchTotalInput(normalizeAmountInput(e.target.value))}
+                className="w-full bg-slate-950 border-2 border-blue-500/50 focus:border-blue-400 rounded-2xl px-4 py-3 text-xl font-mono font-black text-blue-300 focus:outline-none tracking-wide"
+                placeholder="بەتاڵ"
+                autoFocus
+              />
             </div>
 
             <div className="mt-6 pt-4 border-t border-slate-800 flex items-center justify-end gap-2">
@@ -2325,33 +2022,11 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-black text-slate-300">
-                    کۆی خەرجییەکان (Total Expenses):
+                    کۆی خەرجییەکانی {formatDisplayDate(selectedDate)}:
                   </label>
                   <span className="text-sm font-mono font-black text-amber-400">
                     {formatCurrency(tempExpenseItems.reduce((sum, it) => sum + (Number(it.amount) || 0), 0))}
                   </span>
-                </div>
-
-                <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                  <span className="text-[11px] font-bold text-slate-400">دانانی خێرا:</span>
-                  {[20000, 15000, 25000, 30000, 50000, 0].map((amt) => (
-                    <button
-                      key={amt}
-                      type="button"
-                      onClick={() => {
-                        if (amt === 0) {
-                          setTempExpenseItems([]);
-                        } else {
-                          setTempExpenseItems([
-                            { id: `exp_${Date.now()}`, title: 'کڕینی تۆپ و پێداویستی', amount: amt }
-                          ]);
-                        }
-                      }}
-                      className="px-2.5 py-1 rounded-xl text-xs font-bold bg-slate-950 text-slate-300 border border-slate-800 hover:border-amber-500/50 hover:text-amber-300 transition cursor-pointer"
-                    >
-                      {formatCurrency(amt)}
-                    </button>
-                  ))}
                 </div>
               </div>
 
@@ -2365,7 +2040,7 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
                     onClick={() => {
                       setTempExpenseItems((prev) => [
                         ...prev,
-                        { id: `exp_${Date.now()}`, title: 'بابەتی نوێ', amount: 5000 }
+                        { id: `exp_${Date.now()}`, title: 'بابەتی نوێ', amount: 0 }
                       ]);
                     }}
                     className="px-2.5 py-1 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-bold flex items-center gap-1 transition cursor-pointer"
@@ -2396,13 +2071,12 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
                           className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white placeholder-slate-500"
                         />
                         <div className="flex items-center gap-1">
-                          <input
-                            type="number"
-                            step="1000"
-                            min="0"
+                          <FinanceAmountInput
+                            key={item.id}
                             value={item.amount}
-                            onChange={(e) => {
-                              const val = Math.max(0, Number(e.target.value));
+                            placeholder="بەتاڵ"
+                            onAmountChange={(amount) => {
+                              const val = amount ?? 0;
                               setTempExpenseItems((prev) =>
                                 prev.map((it, i) => (i === idx ? { ...it, amount: val } : it))
                               );
@@ -2429,10 +2103,10 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
                 <div className="flex items-center gap-1.5 flex-wrap pt-2">
                   <span className="text-[10px] text-slate-500">پێشنیارەکان:</span>
                   {[
-                    { title: 'کڕینی تۆپ', amount: 15000 },
-                    { title: 'ئاو و شەربەت', amount: 5000 },
-                    { title: 'درێس / یەکپۆشی', amount: 25000 },
-                    { title: 'فریاگوزاری یاریزانان', amount: 5000 }
+                    'کڕینی تۆپ',
+                    'ئاو و شەربەت',
+                    'درێس / یەکپۆشی',
+                    'فریاگوزاری یاریزانان'
                   ].map((sug, sIdx) => (
                     <button
                       key={sIdx}
@@ -2440,12 +2114,12 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
                       onClick={() => {
                         setTempExpenseItems((prev) => [
                           ...prev,
-                          { id: `exp_${Date.now()}_${sIdx}`, title: sug.title, amount: sug.amount }
+                          { id: `exp_${Date.now()}_${sIdx}`, title: sug, amount: 0 }
                         ]);
                       }}
                       className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-slate-950 text-slate-400 hover:text-amber-300 border border-slate-800 hover:border-slate-700 transition cursor-pointer"
                     >
-                      + {sug.title} ({formatCurrency(sug.amount)})
+                      + {sug}
                     </button>
                   ))}
                 </div>
@@ -2497,3 +2171,5 @@ export const FinanceDashboard: React.FC<FinanceDashboardProps> = ({
     </div>
   );
 };
+
+export const FinanceDashboard = React.memo(FinanceDashboardComponent);

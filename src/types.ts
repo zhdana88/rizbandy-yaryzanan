@@ -29,9 +29,16 @@ export interface ComputedPlayerStats extends Player {
   matchBonus: number; // Small bonus points awarded for total matches played
   totalPoints: number; // Total points including match participation bonus
   winRate: number; // Raw % e.g. 57.14
+  wpi: number; // Raw WPI before attendance weighting
   rawRating: number; // e.g. 5.71
   fairScore: number; // WPI score e.g. 63.44
   fairRating: number; // WPI / 10 e.g. 6.34
+  attendanceFactor: number;
+  adjustedWpi: number;
+  mvpRank: number;
+  bottomFairScore: number;
+  bottomFairRank: number;
+  isTapiro: boolean;
   pointsPerMatch: number;
   tier: 'champions' | 'top' | 'mid' | 'danger';
 }
@@ -82,7 +89,7 @@ export interface ExpenseItem {
   amount: number;
 }
 
-export type PlayerAttendanceStatus = 'attended' | 'absent' | 'exempt';
+export type PlayerAttendanceStatus = 'pending' | 'attended' | 'absent' | 'exempt';
 
 export interface PlayerFinanceRecord {
   playerId: string;
@@ -93,7 +100,7 @@ export interface PlayerFinanceRecord {
   standardFee: number; // standard per match fee e.g. 5000 (0 for absent or exempt)
   previousDebt: number; // unpaid balance carried from earlier weeks
   totalRequired: number; // required fee + previousDebt
-  paidAmount: number; // amount paid by player today
+  paidAmount: number | null; // null means the payment has not been entered
   currentDebt: number; // remaining debt after payment
   isSettled: boolean;
   note?: string;
@@ -103,10 +110,12 @@ export interface WeeklyFinanceSession {
   id: string;
   date: string; // YYYY-MM-DD (Tuesday)
   sessionTitle: string;
-  standardFeePerPlayer: number; // default 5000
-  pitchCost: number; // کرێی یاریگا default 25000
+  standardFeePerPlayer: number; // manually configured expected fee for this session
+  pitchCost: number; // manually entered rent for this session
   otherExpenses: ExpenseItem[];
   records: Record<string, PlayerFinanceRecord>;
+  isCancelled?: boolean;
+  isManuallyRecorded?: boolean;
   notes?: string;
   createdAt: string;
 }

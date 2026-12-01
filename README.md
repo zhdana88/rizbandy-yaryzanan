@@ -1,9 +1,10 @@
 # Rizbandy
 
 A public React/TypeScript application built with Vite and Bun. Public visitors
-can view the league data; the owner signs in with an emailed magic link to edit
-it. Supabase provides authentication, PostgreSQL storage, row-level security,
-and realtime updates. Vercel can host the frontend and deploy it from GitHub.
+can view the league data; the owner signs in with the authorized email and a
+password to edit it. Supabase provides authentication, PostgreSQL storage,
+row-level security, and realtime updates. Vercel can host the frontend and
+deploy it from GitHub.
 
 ## Run locally
 
@@ -80,10 +81,13 @@ availability, monitor both the hosting deployment and Supabase project status.
    intended policies: public clients can read only the `default` app state;
    writes additionally require the authenticated email to match
    `zhdana88@gmail.com` and the account UUID to be in `app_admins`.
-3. In **Authentication → Providers → Email**, enable email magic links. Disable
-   public sign-ups. Invite your own email from **Authentication → Users**; do
-   not enable self-service account creation. For production delivery, configure
-   a trusted SMTP provider in Supabase.
+3. In **Authentication → Providers → Email**, enable password sign-in and
+   disable public sign-ups. In **Authentication → Users**, ensure the
+   `zhdana88@gmail.com` user exists and has a password configured. If the
+   account was previously magic-link-only, set its password through the
+   trusted Supabase admin workflow or use password recovery once. Normal admin
+   sign-ins then use the password directly; no magic-link email or auth
+   redirect is involved.
 4. After the `zhdana88@gmail.com` owner account exists, add its Supabase user
    UUID to the private admin allowlist using the SQL Editor:
 
@@ -116,9 +120,10 @@ availability, monitor both the hosting deployment and Supabase project status.
    VITE_SUPABASE_ANON_KEY=your-public-publishable-or-anon-key
    ```
 
-6. Configure the Supabase Auth **Site URL** and allowed redirect URLs for
-   `http://localhost:3000` and your eventual Vercel production URL. Add Vercel
-   preview URLs if you want to test magic-link sign-in on preview deployments.
+6. Set the Supabase Auth **Site URL** to `https://rizbandy.vercel.app`. Password
+   sign-in does not redirect through an email link; configure additional
+   redirect URLs only if you separately enable password recovery or another
+   redirect-based flow.
 7. Start the app and sign in once as the allowlisted owner. If the cloud row is
    empty, that first admin session publishes the data currently stored in that
    browser's local storage. Check it before initializing if you have multiple
