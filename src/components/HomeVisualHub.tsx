@@ -1,6 +1,5 @@
-import React, { useRef, useMemo, useEffect, useState } from 'react';
+import React, { useRef, useMemo } from 'react';
 import { 
-  Trophy, 
   Users, 
   Sparkles, 
   Star, 
@@ -23,20 +22,17 @@ import {
   Camera,
   Eye,
   Maximize2,
-  Calendar
+  Calendar,
+  History
 } from 'lucide-react';
-import { ComputedPlayerStats, MatchRecord, ThemeConfig } from '../types';
+import { ComputedPlayerStats, ThemeConfig } from '../types';
 import { BallonDorTrophy } from './Trophies';
 import { StoryCarouselWidget } from './StoryCarouselWidget';
 import { getTodayLiveDetails } from '../utils/dateHelper';
-import { getPlayerMotmAwards, getRecentMotmWinner } from '../utils/motm';
-import { formatSlashDate } from '../utils/dateFormatter';
-import { PlayerAvatar } from './PlayerAvatar';
 
 interface HomeVisualHubProps {
   isAdmin: boolean;
   players: ComputedPlayerStats[];
-  matches: MatchRecord[];
   mvpPlayer?: ComputedPlayerStats;
   themeConfig: ThemeConfig;
   activeTab: 'standings' | 'lineup' | 'finance';
@@ -60,7 +56,6 @@ interface HomeVisualHubProps {
 const HomeVisualHubComponent: React.FC<HomeVisualHubProps> = ({
   isAdmin,
   players,
-  matches,
   mvpPlayer,
   themeConfig,
   activeTab,
@@ -83,19 +78,6 @@ const HomeVisualHubComponent: React.FC<HomeVisualHubProps> = ({
   const topPlayer = mvpPlayer;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const todayDetails = useMemo(() => getTodayLiveDetails(), []);
-  const [spotlightNow, setSpotlightNow] = useState(Date.now());
-  const weeklyMotm = useMemo(
-    () => getRecentMotmWinner(matches, new Date(spotlightNow)),
-    [matches, spotlightNow],
-  );
-  const weeklyMotmPlayer = weeklyMotm
-    ? players.find((player) => player.id === weeklyMotm.winnerId)
-    : undefined;
-
-  useEffect(() => {
-    const intervalId = window.setInterval(() => setSpotlightNow(Date.now()), 60_000);
-    return () => window.clearInterval(intervalId);
-  }, []);
 
   return (
     <section className="mb-7 min-w-0 space-y-4 select-none touch-pan-y-zoom">
@@ -218,43 +200,6 @@ const HomeVisualHubComponent: React.FC<HomeVisualHubProps> = ({
 
             {/* 2. Story & Photo Frame (Left Side in RTL, Horizontal Wide Frame with Glowing Border) */}
             <div className="flex flex-col items-start lg:items-end justify-start shrink-0 order-2 w-full lg:w-auto">
-              {weeklyMotm && weeklyMotmPlayer && (
-                <article className="mb-3 flex w-full max-w-[410px] items-center gap-3 overflow-hidden rounded-2xl border border-amber-400/40 bg-gradient-to-l from-amber-400/15 via-slate-950/95 to-slate-950 p-3 shadow-[0_0_26px_rgba(251,191,36,0.12)]">
-                  <div className="relative shrink-0 rounded-2xl bg-gradient-to-br from-amber-200 via-amber-500 to-yellow-800 p-0.5 shadow-[0_0_20px_rgba(251,191,36,0.3)]">
-                    <PlayerAvatar
-                      name={weeklyMotmPlayer.name}
-                      src={weeklyMotmPlayer.avatar}
-                      size={64}
-                      fallbackText={weeklyMotmPlayer.name.slice(0, 1)}
-                      className="h-16 w-16 rounded-[14px] bg-slate-900 text-lg font-black text-amber-200"
-                    />
-                    <span className="absolute -bottom-2 -left-2 flex h-7 w-7 items-center justify-center rounded-full border border-amber-300 bg-slate-950 text-amber-300 shadow-lg">
-                      <Trophy className="h-4 w-4" />
-                    </span>
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="rounded-full border border-amber-300/40 bg-amber-300/10 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-200">
-                        Weekly MOTM • باشترین یاریزانی هەفتانە
-                      </span>
-                      <span className="inline-flex items-center gap-0.5 text-[9px] font-black text-amber-200">
-                        ★ {getPlayerMotmAwards(weeklyMotmPlayer.id, matches).length}
-                      </span>
-                      <span className="text-[9px] font-bold text-slate-400" dir="ltr">
-                        {formatSlashDate(weeklyMotm.match.date)}
-                      </span>
-                    </div>
-                    <div className="mt-1 truncate text-sm font-black text-white">{weeklyMotmPlayer.name}</div>
-                    <div className="truncate text-[10px] font-bold text-emerald-200">
-                      {weeklyMotm.match.teamAPlayerIds.includes(weeklyMotmPlayer.id)
-                        ? weeklyMotm.match.teamAName
-                        : weeklyMotm.match.teamBName}
-                      <span className="mx-1.5 text-slate-500">•</span>
-                      {weeklyMotm.match.scoreA} - {weeklyMotm.match.scoreB}
-                    </div>
-                  </div>
-                </article>
-              )}
               <StoryCarouselWidget
                 stories={themeConfig.stories && themeConfig.stories.length > 0 ? themeConfig.stories : (themeConfig.logoUrl && themeConfig.logoUrl !== '/logo.jpg' ? [themeConfig.logoUrl] : undefined)}
                 width={themeConfig.storyWidgetWidth || 410}
@@ -273,10 +218,11 @@ const HomeVisualHubComponent: React.FC<HomeVisualHubProps> = ({
       </div>
 
       {/* 2. Interactive Feature Navigation Grid (4 Modern Sports Cards) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+      <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3.5 ${isAdmin ? 'lg:grid-cols-4' : 'lg:grid-cols-2'}`}>
         
         {/* Card 1: 6v6 Lineup Studio */}
-        <div 
+        {isAdmin && (
+        <div
           onClick={() => setActiveTab('lineup')}
           className={`group relative overflow-hidden rounded-2xl border-2 p-4 cursor-pointer transition-all duration-300 hover:shadow-lg ${
             activeTab === 'lineup'
@@ -309,6 +255,7 @@ const HomeVisualHubComponent: React.FC<HomeVisualHubProps> = ({
             <ChevronLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
           </div>
         </div>
+        )}
 
         {/* Card 2: Standings & Leaderboard */}
         <div 
@@ -346,42 +293,47 @@ const HomeVisualHubComponent: React.FC<HomeVisualHubProps> = ({
         </div>
 
         {/* Card 3: Finance & Fund */}
-        <div 
-          onClick={() => setActiveTab('finance')}
+        <div
+          onClick={isAdmin ? () => setActiveTab('finance') : onOpenMatchRecorder}
           className={`group relative overflow-hidden rounded-2xl border-2 p-4 cursor-pointer transition-all duration-300 hover:shadow-lg ${
-            activeTab === 'finance'
-              ? 'bg-gradient-to-br from-purple-900/90 via-slate-900 to-purple-950 text-white border-purple-500 shadow-purple-900/20'
-              : 'bg-white hover:border-purple-500 border-slate-200 text-slate-900 hover:shadow-md'
+            isAdmin
+              ? activeTab === 'finance'
+                ? 'bg-gradient-to-br from-purple-900/90 via-slate-900 to-purple-950 text-white border-purple-500 shadow-purple-900/20'
+                : 'bg-white hover:border-purple-500 border-slate-200 text-slate-900 hover:shadow-md'
+              : 'bg-white hover:border-emerald-500 border-slate-200 text-slate-900 hover:shadow-md'
           }`}
         >
           <div className="flex items-center justify-between mb-3">
             <div className={`w-11 h-11 rounded-2xl flex items-center justify-center text-xl shadow-md transition-transform group-hover:scale-110 ${
-              activeTab === 'finance' ? 'bg-purple-500 text-white' : 'bg-purple-50 text-purple-700 border border-purple-200'
+              isAdmin && activeTab === 'finance' ? 'bg-purple-500 text-white' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
             }`}>
-              💰
+              {isAdmin ? '💰' : <History className="w-5 h-5" />}
             </div>
             <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black ${
-              activeTab === 'finance' ? 'bg-purple-500/20 text-purple-300 border border-purple-400/40' : 'bg-purple-100 text-purple-800'
+              isAdmin && activeTab === 'finance' ? 'bg-purple-500/20 text-purple-300 border border-purple-400/40' : 'bg-emerald-100 text-emerald-800'
             }`}>
-              دارایی و سندوق
+              {isAdmin ? 'دارایی و سندوق' : 'ئەنجامی یارییەکان'}
             </span>
           </div>
 
-          <h3 className="text-sm font-black mb-1 group-hover:text-purple-600 transition-colors">
-            سندوق و خەرجی یارییەکان
+          <h3 className={`text-sm font-black mb-1 transition-colors ${isAdmin ? 'group-hover:text-purple-600' : 'group-hover:text-emerald-600'}`}>
+            {isAdmin ? 'سندوق و خەرجی یارییەکان' : 'مێژووی ئەنجامی یارییەکان'}
           </h3>
           <p className="text-xs text-slate-500 line-clamp-2 mb-3 leading-relaxed">
-            کۆکردنەوەی پارەی یاریزانان، خەرجی کرێی یاریگا و دابەزاندنی ڕاپۆرتی وێنەیی.
+            {isAdmin
+              ? 'کۆکردنەوەی پارەی یاریزانان، خەرجی کرێی یاریگا و دابەزاندنی ڕاپۆرتی وێنەیی.'
+              : 'بینینی ئەنجام و مێژووی یارییە تۆمارکراوەکان بە شێوەی خوێندنەوە.'}
           </p>
 
-          <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs font-bold text-purple-600">
-            <span>سندوقی دارایی</span>
+          <div className={`flex items-center justify-between pt-2 border-t border-slate-100 text-xs font-bold ${isAdmin ? 'text-purple-600' : 'text-emerald-600'}`}>
+            <span>{isAdmin ? 'سندوقی دارایی' : 'بینینی مێژوو'}</span>
             <ChevronLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
           </div>
         </div>
 
         {/* Card 4: Live Excel & Quick Sync */}
-        <div 
+        {isAdmin && (
+        <div
           onClick={isAdmin ? onOpenLiveEditor : undefined}
           className={`group relative overflow-hidden rounded-2xl bg-white border-2 border-slate-200 p-4 transition-all duration-300 hover:shadow-md text-slate-900 ${
             isAdmin ? 'hover:border-emerald-500 cursor-pointer' : 'opacity-70'
@@ -408,32 +360,30 @@ const HomeVisualHubComponent: React.FC<HomeVisualHubProps> = ({
             <ChevronLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
           </div>
         </div>
+        )}
 
       </div>
 
       {/* 3. Sleek Floating Utilities Bar */}
+      {isAdmin && (
       <div className="flex items-center justify-between flex-wrap gap-2.5 bg-white/80 backdrop-blur-md px-4 py-2.5 rounded-2xl border border-slate-200/90 shadow-xs">
         
         <div className="flex items-center gap-2 flex-wrap">
-          {isAdmin && (
-            <>
-              <button
-                onClick={onOpenConfigModal}
-                className="px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold flex items-center gap-1.5 transition"
-              >
-                <Sliders className="w-3.5 h-3.5 text-blue-600" />
-                <span>ڕێکخستنی هاوکێشەی WPI</span>
-              </button>
+          <button
+            onClick={onOpenConfigModal}
+            className="px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold flex items-center gap-1.5 transition"
+          >
+            <Sliders className="w-3.5 h-3.5 text-blue-600" />
+            <span>ڕێکخستنی هاوکێشەی WPI</span>
+          </button>
 
-              <button
-                onClick={onManualSaveAll}
-                className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold flex items-center gap-1.5 transition"
-              >
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                <span>پاشەکەوتکردنی هەموو داتاکان</span>
-              </button>
-            </>
-          )}
+          <button
+            onClick={onManualSaveAll}
+            className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold flex items-center gap-1.5 transition"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+            <span>پاشەکەوتکردنی هەموو داتاکان</span>
+          </button>
         </div>
 
         {/* JSON Backup export/import */}
@@ -447,19 +397,18 @@ const HomeVisualHubComponent: React.FC<HomeVisualHubProps> = ({
             <span>داگرتنی باکئەپ</span>
           </button>
 
-          {isAdmin && (
-            <button
-              onClick={onImportBackupJSON}
-              className="px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold flex items-center gap-1.5 transition"
-              title="گەڕاندنەوەی فایلی باکئەپ"
-            >
-              <Upload className="w-3.5 h-3.5 text-slate-500" />
-              <span>گەڕاندنەوە</span>
-            </button>
-          )}
+          <button
+            onClick={onImportBackupJSON}
+            className="px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold flex items-center gap-1.5 transition"
+            title="گەڕاندنەوەی فایلی باکئەپ"
+          >
+            <Upload className="w-3.5 h-3.5 text-slate-500" />
+            <span>گەڕاندنەوە</span>
+          </button>
         </div>
 
       </div>
+      )}
 
     </section>
   );

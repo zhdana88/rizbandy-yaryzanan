@@ -3,7 +3,6 @@ import {
   X, 
   Play, 
   Users, 
-  Trophy, 
   Check, 
   AlertCircle, 
   Sparkles,
@@ -23,6 +22,7 @@ interface MatchRecorderModalProps {
   players: ComputedPlayerStats[];
   onRecordMatch: (match: Omit<MatchRecord, 'id'>) => void;
   matchHistory: MatchRecord[];
+  isAdmin: boolean;
 }
 
 export const MatchRecorderModal: React.FC<MatchRecorderModalProps> = ({
@@ -31,8 +31,9 @@ export const MatchRecorderModal: React.FC<MatchRecorderModalProps> = ({
   players,
   onRecordMatch,
   matchHistory,
+  isAdmin,
 }) => {
-  const [activeTab, setActiveTab] = useState<'teams' | 'history'>('teams');
+  const [activeTab, setActiveTab] = useState<'teams' | 'history'>(isAdmin ? 'teams' : 'history');
   
   // Teams State
   const [teamAName, setTeamAName] = useState('تیپی سپی (Team A)');
@@ -51,8 +52,9 @@ export const MatchRecorderModal: React.FC<MatchRecorderModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setMatchDate(getTodayISODate());
+      setActiveTab(isAdmin ? 'teams' : 'history');
     }
-  }, [isOpen]);
+  }, [isAdmin, isOpen]);
 
   // Close on Escape key press
   useEffect(() => {
@@ -68,6 +70,7 @@ export const MatchRecorderModal: React.FC<MatchRecorderModalProps> = ({
   if (!isOpen) return null;
 
   const togglePlayerForTeamA = (playerId: string) => {
+    if (!isAdmin) return;
     if (teamBPlayerIds.includes(playerId)) {
       setTeamBPlayerIds((prev) => prev.filter((id) => id !== playerId));
     }
@@ -77,6 +80,7 @@ export const MatchRecorderModal: React.FC<MatchRecorderModalProps> = ({
   };
 
   const togglePlayerForTeamB = (playerId: string) => {
+    if (!isAdmin) return;
     if (teamAPlayerIds.includes(playerId)) {
       setTeamAPlayerIds((prev) => prev.filter((id) => id !== playerId));
     }
@@ -87,6 +91,7 @@ export const MatchRecorderModal: React.FC<MatchRecorderModalProps> = ({
 
   const handleSaveMatch = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAdmin) return;
     if (teamAPlayerIds.length === 0 || teamBPlayerIds.length === 0) {
       setError('تکایە یاریزان بۆ هەردوو تیپەکە دیاری بکە');
       return;
@@ -156,24 +161,30 @@ export const MatchRecorderModal: React.FC<MatchRecorderModalProps> = ({
               <Play className="w-5 h-5 fill-current" />
             </div>
             <div>
-              <h3 className="text-lg font-bold text-white">تۆمارکردنی یاری نوێ</h3>
+              <h3 className="text-lg font-bold text-white">
+                {isAdmin ? 'تۆمارکردنی یاری نوێ' : 'مێژووی ئەنجامی یارییەکان'}
+              </h3>
               <p className="text-xs text-slate-400">
-                بەشداربووان دیاریبکە تا بردنەوە، دۆڕان و یەکسانبوون بە خۆکاری نوێببنەوە
+                {isAdmin
+                  ? 'بەشداربووان دیاریبکە تا بردنەوە، دۆڕان و یەکسانبوون بە خۆکاری نوێببنەوە'
+                  : 'ئەنجامە تۆمارکراوەکانی یارییەکان بە شێوەی خوێندنەوە ببینە'}
               </p>
             </div>
           </div>
 
           <div className="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800 self-start sm:self-auto">
-            <button
-              onClick={() => setActiveTab('teams')}
-              className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${
-                activeTab === 'teams'
-                  ? 'bg-emerald-600 text-slate-950 font-bold'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              یاری نوێ
-            </button>
+            {isAdmin && (
+              <button
+                onClick={() => setActiveTab('teams')}
+                className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${
+                  activeTab === 'teams'
+                    ? 'bg-emerald-600 text-slate-950 font-bold'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                یاری نوێ
+              </button>
+            )}
             <button
               onClick={() => setActiveTab('history')}
               className={`px-3 py-1 rounded-lg text-xs font-semibold transition flex items-center gap-1 ${
@@ -195,7 +206,7 @@ export const MatchRecorderModal: React.FC<MatchRecorderModalProps> = ({
           </div>
         )}
 
-        {activeTab === 'teams' ? (
+        {isAdmin && activeTab === 'teams' ? (
           <form onSubmit={handleSaveMatch} className="space-y-5 text-xs">
             
             {/* Score & Teams Header */}
@@ -420,6 +431,7 @@ export const MatchRecorderModal: React.FC<MatchRecorderModalProps> = ({
                     </span>
                     <span className="text-rose-400">{m.teamBName}</span>
                   </div>
+
                 </div>
               ))
             )}

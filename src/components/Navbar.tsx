@@ -21,7 +21,8 @@ import {
   Zap,
   ShieldCheck,
   Save,
-  Calendar
+  Calendar,
+  History
 } from 'lucide-react';
 import { RankingConfig, ThemeConfig } from '../types';
 import { getTodayLiveDetails } from '../utils/dateHelper';
@@ -189,6 +190,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <span>ڕیزبەندی</span>
               </button>
 
+              {isAdmin && (
               <button
                 onClick={() => setActiveTab('lineup')}
                 className={`min-w-0 flex-1 sm:flex-none justify-center px-2 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-black transition-all flex items-center gap-1.5 ${
@@ -200,7 +202,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <span>⚽</span>
                 <span>پێکهاتەی ٦v٦</span>
               </button>
+              )}
 
+              {isAdmin && (
               <button
                 onClick={() => setActiveTab('finance')}
                 className={`min-w-0 flex-1 sm:flex-none justify-center px-2 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-black transition-all flex items-center gap-1.5 ${
@@ -212,6 +216,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <span className="font-mono text-sm">💰</span>
                 <span>سندوقی دارایی</span>
               </button>
+              )}
             </div>
 
             {/* Search Input (Only when on standings tab) */}
@@ -305,13 +310,21 @@ export const Navbar: React.FC<NavbarProps> = ({
             )}
 
             {/* Record Match Button */}
-            {isAdmin && (
+            {isAdmin ? (
               <button
                 onClick={onOpenMatchRecorder}
                 className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-2.5 sm:px-3 py-1.5 rounded-lg text-xs flex items-center gap-1.5 transition shadow-sm"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
                 <span>تۆماری یاری</span>
+              </button>
+            ) : (
+              <button
+                onClick={onOpenMatchRecorder}
+                className="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-bold px-2.5 sm:px-3 py-1.5 rounded-lg text-xs flex items-center gap-1.5 transition"
+              >
+                <History className="w-3.5 h-3.5" />
+                <span>مێژووی یاری</span>
               </button>
             )}
 
@@ -326,14 +339,16 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
 
             {/* Looker Studio / Google Sheets Helper */}
-            <button
-              onClick={onOpenLookerStudio}
-              className="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 p-2 sm:px-2.5 sm:py-1.5 rounded-lg text-xs flex items-center gap-1 transition"
-              title="بەستنەوە بە Google Looker Studio و Google Sheets"
-            >
-              <BarChart3 className="w-3.5 h-3.5 text-blue-600" />
-              <span className="hidden xl:inline">Looker Studio</span>
-            </button>
+            {isAdmin && (
+              <button
+                onClick={onOpenLookerStudio}
+                className="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 p-2 sm:px-2.5 sm:py-1.5 rounded-lg text-xs flex items-center gap-1 transition"
+                title="بەستنەوە بە Google Looker Studio و Google Sheets"
+              >
+                <BarChart3 className="w-3.5 h-3.5 text-blue-600" />
+                <span className="hidden xl:inline">Looker Studio</span>
+              </button>
+            )}
 
             {/* Theme & Design Customizer */}
             {isAdmin && (

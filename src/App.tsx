@@ -26,19 +26,17 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
-import { Player, ComputedPlayerStats, RankingConfig, MatchRecord, MatchMotmState, PlayerPosition, ThemeConfig, WeeklyFinanceSession, MonthlyPotmAward } from './types';
+import { Player, ComputedPlayerStats, RankingConfig, MatchRecord, PlayerPosition, ThemeConfig, WeeklyFinanceSession, MonthlyPotmAward } from './types';
 import { INITIAL_PLAYERS } from './data/initialPlayers';
 import {
   buildPlayersForMonth,
   getAvailableMatchMonths,
-  getMatchMonthKey,
   rankPlayers,
   DEFAULT_CONFIG,
 } from './utils/rankingCalculator';
 import { ensurePlayerAvatars } from './utils/avatarHelper';
-import { getMotmAwardCounts, sanitizeMatchHistory } from './utils/motm';
+import { sanitizeMatchHistory } from './utils/motm';
 import {getEffectivePotmAwards, getMonthlyPotmStandings, sanitizeMonthlyPotmAwards} from './utils/monthlyAwards';
-import { MotmVotingPage } from './components/MotmVotingPage';
 import { getTodayISODate, KURDISH_MONTH_NAMES } from './utils/dateHelper';
 import type {Session} from '@supabase/supabase-js';
 import {isConfiguredAdminEmail} from './lib/adminAccess';
@@ -76,6 +74,7 @@ import { TopSpotlightCards } from './components/TopSpotlightCards';
 import { DangerZoneAlert } from './components/DangerZoneAlert';
 import { HomeVisualHub } from './components/HomeVisualHub';
 import { InjuredPlayersCard } from './components/InjuredPlayersCard';
+import { MonthlyAwardsSection } from './components/MonthlyAwardsSection';
 
 const PlayerProfileModal = lazy(() => import('./components/PlayerProfileModal').then(({PlayerProfileModal}) => ({default: PlayerProfileModal})));
 const PlayerDuoComparisonModal = lazy(() => import('./components/PlayerDuoComparisonModal').then(({PlayerDuoComparisonModal}) => ({default: PlayerDuoComparisonModal})));
@@ -169,6 +168,11 @@ export default function App() {
   const hasReceivedRealtimeUpdate = useRef(false);
   const hasStartedCloudInitialization = useRef(false);
   const [activeTab, setActiveTab] = useState<'standings' | 'lineup' | 'finance'>('standings');
+  useEffect(() => {
+    if (!isAdmin && activeTab !== 'standings') {
+      setActiveTab('standings');
+    }
+  }, [activeTab, isAdmin]);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedPosition, setSelectedPosition] = useState<PlayerPosition>('all');
   const [rankingPeriodMode, setRankingPeriodMode] = useState<RankingPeriodMode>('season');
@@ -178,26 +182,6 @@ export default function App() {
   const [viewMode, setViewMode] = useState<'table' | 'cards'>('table');
   const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const [lastAutoSaveTime, setLastAutoSaveTime] = useState<string>('');
-  const [motmShareMatchId, setMotmShareMatchId] = useState<string | null>(() => {
-    const matchId = new URLSearchParams(window.location.search).get('motm')?.trim();
-    return matchId || null;
-  });
-
-  useEffect(() => {
-    const readMotmQuery = () => {
-      const matchId = new URLSearchParams(window.location.search).get('motm')?.trim();
-      setMotmShareMatchId(matchId || null);
-    };
-    window.addEventListener('popstate', readMotmQuery);
-    return () => window.removeEventListener('popstate', readMotmQuery);
-  }, []);
-
-  const closeMotmVotingPage = useCallback(() => {
-    const url = new URL(window.location.href);
-    url.searchParams.delete('motm');
-    window.history.replaceState(null, '', url.toString());
-    setMotmShareMatchId(null);
-  }, []);
 
   // Modals & Panels
   const [selectedPlayerForProfile, setSelectedPlayerForProfile] = useState<ComputedPlayerStats | null>(null);
@@ -740,10 +724,6 @@ export default function App() {
     () => rankPlayers(players, config),
     [players, config],
   );
-  const monthlyMotmAwardCounts = useMemo(
-    () => getMotmAwardCounts(matchHistory.filter((match) => getMatchMonthKey(match.date) === activeMonthKey)),
-    [matchHistory, activeMonthKey],
-  );
   const effectivePotmAwards = useMemo(
     () => getEffectivePotmAwards(potmAwards, players, matchHistory, config, currentMonthKey),
     [potmAwards, players, matchHistory, config, currentMonthKey],
@@ -754,12 +734,16 @@ export default function App() {
   );
   useEffect(() => {
     if (cloudLoading || !isAdmin) return;
-    const savedMonths = new Set(potmAwards.map((award) => award.monthKey));
-    const newAutomaticAwards = effectivePotmAwards.filter(
-      (award) => award.source === 'automatic' && !savedMonths.has(award.monthKey),
+    const sortAwards = (awards: MonthlyPotmAward[]) => (
+      [...awards].sort((a, b) => a.monthKey.localeCompare(b.monthKey))
     );
-    if (newAutomaticAwards.length > 0) {
-      setPotmAwards((current) => sanitizeMonthlyPotmAwards([...current, ...newAutomaticAwards]));
+    const nextAwards = sortAwards(sanitizeMonthlyPotmAwards([
+      ...potmAwards.filter((award) => award.source === 'admin'),
+      ...effectivePotmAwards.filter((award) => award.source === 'automatic'),
+    ]));
+    const currentAwards = sortAwards(sanitizeMonthlyPotmAwards(potmAwards));
+    if (JSON.stringify(nextAwards) !== JSON.stringify(currentAwards)) {
+      setPotmAwards(nextAwards);
     }
   }, [cloudLoading, effectivePotmAwards, isAdmin, potmAwards]);
   const periodPlayers = useMemo(
@@ -775,13 +759,6 @@ export default function App() {
   const seasonLeaderId = seasonRankedPlayers.find((player) => player.rank === 1)?.id;
   const monthlyLeaderId = effectivePotmAwards.find((award) => award.monthKey === activeMonthKey)?.playerId
     ?? monthlyAwardStandings[0]?.player.id;
-  const motmAwardCounts = useMemo(
-    () => rankingPeriodMode === 'season'
-      ? getMotmAwardCounts(matchHistory)
-      : monthlyMotmAwardCounts,
-    [matchHistory, monthlyMotmAwardCounts, rankingPeriodMode],
-  );
-
   // Injuries do not remove award eligibility, and period ranks never modify stored history.
   const rankedPlayers = useMemo(
     () => periodRankedPlayers.map((player) => ({
@@ -834,9 +811,10 @@ export default function App() {
   }, []);
 
   const handleEditPlayer = useCallback((player: Player) => {
+    if (!requireAdmin()) return;
     setPlayerToEdit(player);
     setIsEditModalOpen(true);
-  }, []);
+  }, [requireAdmin]);
 
   // Handler: Restore Injured Player back to Active
   const handleRestorePlayerFromInjury = useCallback((id: string) => {
@@ -1013,12 +991,31 @@ export default function App() {
     return matchId;
   };
 
-  const handleUpdateMatchMotm = useCallback((matchId: string, motm: MatchMotmState) => {
+  const handleCrownMonthlyChampion = useCallback((monthKey: string, playerId: string) => {
     if (!requireAdmin()) return;
-    setMatchHistory((previous) => previous.map((match) => (
-      match.id === matchId ? { ...match, motm } : match
-    )));
-  }, [requireAdmin]);
+    if (potmAwards.some((award) => award.monthKey === monthKey && award.source === 'admin')) {
+      showToast('خەڵاتی ئەم مانگە پێشتر تاجی کراوە و قوفڵە.', 'error');
+      return;
+    }
+
+    const standing = getMonthlyPotmStandings(players, matchHistory, monthKey, config)
+      .find((entry) => entry.player.id === playerId);
+    if (!standing) {
+      showToast('نەتوانرا براوەی ئەم مانگە دیاری بکرێت؛ یارییەکانی ئەم مانگە بپشکنە.', 'error');
+      return;
+    }
+
+    setPotmAwards((current) => current.some((award) => award.monthKey === monthKey && award.source === 'admin')
+      ? current
+      : [...current.filter((award) => award.monthKey !== monthKey), {
+        monthKey,
+        playerId,
+        awardedAt: new Date().toISOString(),
+        source: 'admin',
+      }]);
+    showToast(`خەڵاتی ${formatRankingMonth(monthKey)} بۆ ${standing.player.name} تاجی کرا.`);
+    confetti({particleCount: 70, spread: 75, origin: {y: 0.65}});
+  }, [config, matchHistory, players, potmAwards, requireAdmin, showToast]);
 
   // Handler: Excel Export
   const handleExportExcel = async () => {
@@ -1075,18 +1072,33 @@ export default function App() {
   ];
 
   const openAddPlayer = useCallback(() => {
+    if (!requireAdmin()) return;
     setPlayerToEdit(null);
     setIsEditModalOpen(true);
-  }, []);
-  const openQuickRating = useCallback(() => setIsQuickRatingOpen(true), []);
+  }, [requireAdmin]);
+  const openQuickRating = useCallback(() => {
+    if (requireAdmin()) setIsQuickRatingOpen(true);
+  }, [requireAdmin]);
   const openMatchRecorder = useCallback(() => setIsMatchRecorderOpen(true), []);
-  const openLiveEditor = useCallback(() => setIsLiveEditorOpen(true), []);
+  const openLiveEditor = useCallback(() => {
+    if (requireAdmin()) setIsLiveEditorOpen(true);
+  }, [requireAdmin]);
   const openImageExport = useCallback(() => setIsImageExportOpen(true), []);
-  const openConfigModal = useCallback(() => setIsConfigModalOpen(true), []);
-  const openLookerStudio = useCallback(() => setIsLookerStudioOpen(true), []);
-  const openThemeCustomizer = useCallback(() => setIsThemeCustomizerOpen(true), []);
-  const openStoryModal = useCallback(() => setIsStoryModalOpen(true), []);
-  const openBackupImport = useCallback(() => backupFileInputRef.current?.click(), []);
+  const openConfigModal = useCallback(() => {
+    if (requireAdmin()) setIsConfigModalOpen(true);
+  }, [requireAdmin]);
+  const openLookerStudio = useCallback(() => {
+    if (requireAdmin()) setIsLookerStudioOpen(true);
+  }, [requireAdmin]);
+  const openThemeCustomizer = useCallback(() => {
+    if (requireAdmin()) setIsThemeCustomizerOpen(true);
+  }, [requireAdmin]);
+  const openStoryModal = useCallback(() => {
+    if (requireAdmin()) setIsStoryModalOpen(true);
+  }, [requireAdmin]);
+  const openBackupImport = useCallback(() => {
+    if (requireAdmin()) backupFileInputRef.current?.click();
+  }, [requireAdmin]);
   const updateLogo = useCallback((newLogo: string) => {
     if (!requireAdmin()) return;
     setThemeConfig((prev) => ({ ...prev, logoUrl: newLogo }));
@@ -1175,24 +1187,21 @@ export default function App() {
         config={config}
         setConfig={updateConfig}
         themeConfig={themeConfig}
-        onOpenAddPlayer={() => {
-          setPlayerToEdit(null);
-          setIsEditModalOpen(true);
-        }}
-        onOpenQuickRating={() => setIsQuickRatingOpen(true)}
+        onOpenAddPlayer={openAddPlayer}
+        onOpenQuickRating={openQuickRating}
         onManualSaveAll={handleManualSaveAll}
-        onOpenMatchRecorder={() => setIsMatchRecorderOpen(true)}
-        onOpenConfigModal={() => setIsConfigModalOpen(true)}
-        onOpenLiveEditor={() => setIsLiveEditorOpen(!isLiveEditorOpen)}
-        onOpenImageExport={() => setIsImageExportOpen(true)}
-        onOpenLookerStudio={() => setIsLookerStudioOpen(true)}
-        onOpenThemeCustomizer={() => setIsThemeCustomizerOpen(true)}
+        onOpenMatchRecorder={openMatchRecorder}
+        onOpenConfigModal={openConfigModal}
+        onOpenLiveEditor={openLiveEditor}
+        onOpenImageExport={openImageExport}
+        onOpenLookerStudio={openLookerStudio}
+        onOpenThemeCustomizer={openThemeCustomizer}
         onExportExcel={handleExportExcel}
         onImportExcel={handleImportExcel}
         onResetToDefault={handleResetToDefault}
         totalPlayersCount={players.length}
         isLiveEditorOpen={isLiveEditorOpen}
-        onOpenStoryModal={isAdmin ? () => setIsStoryModalOpen(true) : undefined}
+        onOpenStoryModal={isAdmin ? openStoryModal : undefined}
       />
 
       {(getSupabaseSetupError() || cloudError || cloudMissing || cloudLoading || authMessage || cloudStatus === 'saving' || !isOnline || (!realtimeConnected && !cloudLoading && !cloudError && Boolean(supabase))) && (
@@ -1244,7 +1253,6 @@ export default function App() {
         <HomeVisualHub
           isAdmin={isAdmin}
           players={rankedPlayers}
-          matches={matchHistory}
           mvpPlayer={mvpPlayers[0]}
           themeConfig={themeConfig}
           activeTab={activeTab}
@@ -1265,7 +1273,7 @@ export default function App() {
           onUpdateStorySize={updateStorySize}
         />
 
-        {activeTab === 'finance' ? (
+        {activeTab === 'finance' && isAdmin ? (
           <fieldset disabled={!isAdmin} className="contents" aria-label="Finance admin controls">
             <Suspense fallback={<p className="p-4 text-sm text-slate-500" role="status">Loading finance dashboard…</p>}>
               <FinanceDashboard
@@ -1276,7 +1284,7 @@ export default function App() {
               />
             </Suspense>
           </fieldset>
-        ) : activeTab === 'lineup' ? (
+        ) : activeTab === 'lineup' && isAdmin ? (
           <div className={!isAdmin ? 'pointer-events-none' : undefined} aria-disabled={!isAdmin}>
           <fieldset disabled={!isAdmin} className="contents" aria-label="Lineup admin controls">
             <Suspense fallback={<p className="p-4 text-sm text-slate-500" role="status">Loading lineup builder…</p>}>
@@ -1287,7 +1295,6 @@ export default function App() {
                 rawPlayers={players}
                 leagueTitle={themeConfig.leagueTitle}
                 onRecordMatch={handleRecordMatch}
-                onUpdateMotm={handleUpdateMatchMotm}
                 matchHistory={matchHistory}
                 onDeleteMatchHistory={(matchId) => {
                   if (!requireAdmin()) return;
@@ -1393,6 +1400,22 @@ export default function App() {
               )}
             </section>
 
+            <MonthlyAwardsSection
+              players={players}
+              matches={matchHistory}
+              config={config}
+              awards={effectivePotmAwards}
+              monthOptions={availableRankingMonths}
+              selectedMonthKey={activeMonthKey}
+              currentMonthKey={currentMonthKey}
+              isAdmin={isAdmin}
+              onMonthChange={(monthKey) => {
+                setSelectedRankingMonth(monthKey);
+                setRankingPeriodMode('specificMonth');
+              }}
+              onCrownMonthlyChampion={handleCrownMonthlyChampion}
+            />
+
             {/* Top 1 & Top 2 Spotlight Cards */}
         {themeConfig.showSpotlight && top2Players.length >= 2 && (
           <TopSpotlightCards
@@ -1422,13 +1445,11 @@ export default function App() {
         )}
 
         {/* Dedicated Quick Bonus Toolbar */}
-        <fieldset disabled={!isAdmin} className="contents" aria-label="Ranking admin controls">
-          <QuickBonusToolbar config={config} setConfig={updateConfig} />
-        </fieldset>
+        {isAdmin && <QuickBonusToolbar config={config} setConfig={updateConfig} />}
 
         {/* Interactive Formula Explainer */}
-        {themeConfig.showFormulaExplainer && (
-          <fieldset disabled={!isAdmin} className="contents" aria-label="Formula admin controls">
+        {isAdmin && themeConfig.showFormulaExplainer && (
+          <fieldset className="contents" aria-label="Formula admin controls">
             <FormulaExplainer config={config} setConfig={updateConfig} />
           </fieldset>
         )}
@@ -1488,13 +1509,15 @@ export default function App() {
               <span>بەراوردکردنی دوو یاریزان</span>
             </button>
 
-            <button
-              onClick={() => setIsLookerStudioOpen(true)}
-              className="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 text-xs font-bold flex items-center gap-1.5 transition shadow-2xs cursor-pointer"
-            >
-              <BarChart3 className="w-3.5 h-3.5 text-blue-700" />
-              <span>Looker Studio</span>
-            </button>
+            {isAdmin && (
+              <button
+                onClick={openLookerStudio}
+                className="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 text-xs font-bold flex items-center gap-1.5 transition shadow-2xs cursor-pointer"
+              >
+                <BarChart3 className="w-3.5 h-3.5 text-blue-700" />
+                <span>Looker Studio</span>
+              </button>
+            )}
 
             <button
               onClick={() => setIsShareModalOpen(true)}
@@ -1506,10 +1529,7 @@ export default function App() {
 
             {isAdmin && (
               <button
-                onClick={() => {
-                  setPlayerToEdit(null);
-                  setIsEditModalOpen(true);
-                }}
+                onClick={openAddPlayer}
                 className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 transition shadow-xs cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -1524,8 +1544,6 @@ export default function App() {
         {viewMode === 'table' ? (
           <RankingTable
             players={filteredPlayers}
-            motmAwardCounts={motmAwardCounts}
-            motmBonusPoints={rankingPeriodMode === 'season' ? {} : monthlyMotmAwardCounts}
             totalPlayerCount={activePeriodPlayers.length}
             config={config}
             isAdmin={isAdmin}
@@ -1539,8 +1557,6 @@ export default function App() {
         ) : (
           <PlayerCardGrid
             players={filteredPlayers}
-            motmAwardCounts={motmAwardCounts}
-            motmBonusPoints={rankingPeriodMode === 'season' ? {} : monthlyMotmAwardCounts}
             config={config}
             isAdmin={isAdmin}
             onSelectPlayer={handleSelectPlayer}
@@ -1612,6 +1628,7 @@ export default function App() {
             isAdmin={isAdmin}
             onClose={() => setSelectedPlayerForProfile(null)}
             onEditPlayer={(p) => {
+              if (!requireAdmin()) return;
               setSelectedPlayerForProfile(null);
               setPlayerToEdit(p);
               setIsEditModalOpen(true);
@@ -1620,7 +1637,7 @@ export default function App() {
           />
         )}
 
-        {isEditModalOpen && (
+        {isAdmin && isEditModalOpen && (
           <PlayerEditModal
             playerToEdit={playerToEdit}
             isOpen={isEditModalOpen}
@@ -1641,11 +1658,10 @@ export default function App() {
             onRecordMatch={handleRecordMatch}
             matchHistory={matchHistory}
             isAdmin={isAdmin}
-            onUpdateMotm={handleUpdateMatchMotm}
           />
         )}
 
-        {isConfigModalOpen && (
+        {isAdmin && isConfigModalOpen && (
           <FormulaConfigModal
             isOpen={isConfigModalOpen}
             onClose={() => setIsConfigModalOpen(false)}
@@ -1664,7 +1680,7 @@ export default function App() {
           />
         )}
 
-        {isLookerStudioOpen && (
+        {isAdmin && isLookerStudioOpen && (
           <LookerStudioSyncModal
             isOpen={isLookerStudioOpen}
             onClose={() => setIsLookerStudioOpen(false)}
@@ -1692,7 +1708,7 @@ export default function App() {
           />
         )}
 
-        {isThemeCustomizerOpen && (
+        {isAdmin && isThemeCustomizerOpen && (
           <ThemeCustomizerModal
             isOpen={isThemeCustomizerOpen}
             onClose={() => setIsThemeCustomizerOpen(false)}
@@ -1701,7 +1717,7 @@ export default function App() {
           />
         )}
 
-        {isQuickRatingOpen && (
+        {isAdmin && isQuickRatingOpen && (
           <QuickRatingModal
             isOpen={isQuickRatingOpen}
             onClose={() => setIsQuickRatingOpen(false)}
@@ -1711,7 +1727,7 @@ export default function App() {
           />
         )}
 
-        {isStoryModalOpen && (
+        {isAdmin && isStoryModalOpen && (
           <StoryViewerModal
             isOpen={isStoryModalOpen}
             onClose={() => setIsStoryModalOpen(false)}
@@ -1721,7 +1737,7 @@ export default function App() {
           />
         )}
 
-        {playerToDelete && (
+        {isAdmin && playerToDelete && (
           <DeleteConfirmationModal
             isOpen
             playerName={playerToDelete.name}
@@ -1731,7 +1747,7 @@ export default function App() {
           />
         )}
 
-        {isResetModalOpen && (
+        {isAdmin && isResetModalOpen && (
           <ResetConfirmationModal
             isOpen
             onClose={() => setIsResetModalOpen(false)}
@@ -1749,16 +1765,6 @@ export default function App() {
           />
         )}
       </Suspense>
-
-      {motmShareMatchId && (
-        <MotmVotingPage
-          key={motmShareMatchId}
-          match={matchHistory.find((match) => match.id === motmShareMatchId) ?? null}
-          players={players}
-          isLoading={cloudLoading}
-          onClose={closeMotmVotingPage}
-        />
-      )}
 
     </div>
   );
