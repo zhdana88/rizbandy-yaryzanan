@@ -168,11 +168,6 @@ export default function App() {
   const hasReceivedRealtimeUpdate = useRef(false);
   const hasStartedCloudInitialization = useRef(false);
   const [activeTab, setActiveTab] = useState<'standings' | 'lineup' | 'finance'>('standings');
-  useEffect(() => {
-    if (!isAdmin && activeTab !== 'standings') {
-      setActiveTab('standings');
-    }
-  }, [activeTab, isAdmin]);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedPosition, setSelectedPosition] = useState<PlayerPosition>('all');
   const [rankingPeriodMode, setRankingPeriodMode] = useState<RankingPeriodMode>('season');
@@ -1273,20 +1268,17 @@ export default function App() {
           onUpdateStorySize={updateStorySize}
         />
 
-        {activeTab === 'finance' && isAdmin ? (
-          <fieldset disabled={!isAdmin} className="contents" aria-label="Finance admin controls">
+        {activeTab === 'finance' ? (
             <Suspense fallback={<p className="p-4 text-sm text-slate-500" role="status">Loading finance dashboard…</p>}>
               <FinanceDashboard
+                isAdmin={isAdmin}
                 players={players}
                 sessions={financeSessions}
                 onSaveSessions={updateFinanceSessions}
                 leagueTitle={themeConfig.leagueTitle}
               />
             </Suspense>
-          </fieldset>
-        ) : activeTab === 'lineup' && isAdmin ? (
-          <div className={!isAdmin ? 'pointer-events-none' : undefined} aria-disabled={!isAdmin}>
-          <fieldset disabled={!isAdmin} className="contents" aria-label="Lineup admin controls">
+        ) : activeTab === 'lineup' ? (
             <Suspense fallback={<p className="p-4 text-sm text-slate-500" role="status">Loading lineup builder…</p>}>
               <LineupBuilder
                 key={cloudRevision}
@@ -1333,8 +1325,6 @@ export default function App() {
                 }}
               />
             </Suspense>
-          </fieldset>
-          </div>
         ) : (
           <>
             <section

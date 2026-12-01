@@ -22,8 +22,7 @@ import {
   Camera,
   Eye,
   Maximize2,
-  Calendar,
-  History
+  Calendar
 } from 'lucide-react';
 import { ComputedPlayerStats, ThemeConfig } from '../types';
 import { BallonDorTrophy } from './Trophies';
@@ -218,10 +217,9 @@ const HomeVisualHubComponent: React.FC<HomeVisualHubProps> = ({
       </div>
 
       {/* 2. Interactive Feature Navigation Grid (4 Modern Sports Cards) */}
-      <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3.5 ${isAdmin ? 'lg:grid-cols-4' : 'lg:grid-cols-2'}`}>
+      <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3.5 ${isAdmin ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
         
         {/* Card 1: 6v6 Lineup Studio */}
-        {isAdmin && (
         <div
           onClick={() => setActiveTab('lineup')}
           className={`group relative overflow-hidden rounded-2xl border-2 p-4 cursor-pointer transition-all duration-300 hover:shadow-lg ${
@@ -255,7 +253,6 @@ const HomeVisualHubComponent: React.FC<HomeVisualHubProps> = ({
             <ChevronLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
           </div>
         </div>
-        )}
 
         {/* Card 2: Standings & Leaderboard */}
         <div 
@@ -294,39 +291,35 @@ const HomeVisualHubComponent: React.FC<HomeVisualHubProps> = ({
 
         {/* Card 3: Finance & Fund */}
         <div
-          onClick={isAdmin ? () => setActiveTab('finance') : onOpenMatchRecorder}
+          onClick={() => setActiveTab('finance')}
           className={`group relative overflow-hidden rounded-2xl border-2 p-4 cursor-pointer transition-all duration-300 hover:shadow-lg ${
-            isAdmin
-              ? activeTab === 'finance'
-                ? 'bg-gradient-to-br from-purple-900/90 via-slate-900 to-purple-950 text-white border-purple-500 shadow-purple-900/20'
-                : 'bg-white hover:border-purple-500 border-slate-200 text-slate-900 hover:shadow-md'
-              : 'bg-white hover:border-emerald-500 border-slate-200 text-slate-900 hover:shadow-md'
+            activeTab === 'finance'
+              ? 'bg-gradient-to-br from-purple-900/90 via-slate-900 to-purple-950 text-white border-purple-500 shadow-purple-900/20'
+              : 'bg-white hover:border-purple-500 border-slate-200 text-slate-900 hover:shadow-md'
           }`}
         >
           <div className="flex items-center justify-between mb-3">
             <div className={`w-11 h-11 rounded-2xl flex items-center justify-center text-xl shadow-md transition-transform group-hover:scale-110 ${
-              isAdmin && activeTab === 'finance' ? 'bg-purple-500 text-white' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+              activeTab === 'finance' ? 'bg-purple-500 text-white' : 'bg-purple-50 text-purple-700 border border-purple-200'
             }`}>
-              {isAdmin ? '💰' : <History className="w-5 h-5" />}
+              💰
             </div>
             <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black ${
-              isAdmin && activeTab === 'finance' ? 'bg-purple-500/20 text-purple-300 border border-purple-400/40' : 'bg-emerald-100 text-emerald-800'
+              activeTab === 'finance' ? 'bg-purple-500/20 text-purple-300 border border-purple-400/40' : 'bg-purple-100 text-purple-800'
             }`}>
-              {isAdmin ? 'دارایی و سندوق' : 'ئەنجامی یارییەکان'}
+              دارایی و سندوق
             </span>
           </div>
 
-          <h3 className={`text-sm font-black mb-1 transition-colors ${isAdmin ? 'group-hover:text-purple-600' : 'group-hover:text-emerald-600'}`}>
-            {isAdmin ? 'سندوق و خەرجی یارییەکان' : 'مێژووی ئەنجامی یارییەکان'}
+          <h3 className="text-sm font-black mb-1 transition-colors group-hover:text-purple-600">
+            سندوق و خەرجی یارییەکان
           </h3>
           <p className="text-xs text-slate-500 line-clamp-2 mb-3 leading-relaxed">
-            {isAdmin
-              ? 'کۆکردنەوەی پارەی یاریزانان، خەرجی کرێی یاریگا و دابەزاندنی ڕاپۆرتی وێنەیی.'
-              : 'بینینی ئەنجام و مێژووی یارییە تۆمارکراوەکان بە شێوەی خوێندنەوە.'}
+            کۆکردنەوەی پارەی یاریزانان، خەرجی کرێی یاریگا و ڕاپۆرتی دارایی.
           </p>
 
-          <div className={`flex items-center justify-between pt-2 border-t border-slate-100 text-xs font-bold ${isAdmin ? 'text-purple-600' : 'text-emerald-600'}`}>
-            <span>{isAdmin ? 'سندوقی دارایی' : 'بینینی مێژوو'}</span>
+          <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs font-bold text-purple-600">
+            <span>بینینی سندوقی دارایی</span>
             <ChevronLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
           </div>
         </div>

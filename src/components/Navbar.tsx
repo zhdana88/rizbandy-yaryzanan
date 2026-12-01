@@ -190,7 +190,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <span>ڕیزبەندی</span>
               </button>
 
-              {isAdmin && (
               <button
                 onClick={() => setActiveTab('lineup')}
                 className={`min-w-0 flex-1 sm:flex-none justify-center px-2 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-black transition-all flex items-center gap-1.5 ${
@@ -202,9 +201,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <span>⚽</span>
                 <span>پێکهاتەی ٦v٦</span>
               </button>
-              )}
 
-              {isAdmin && (
               <button
                 onClick={() => setActiveTab('finance')}
                 className={`min-w-0 flex-1 sm:flex-none justify-center px-2 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-black transition-all flex items-center gap-1.5 ${
@@ -216,7 +213,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <span className="font-mono text-sm">💰</span>
                 <span>سندوقی دارایی</span>
               </button>
-              )}
             </div>
 
             {/* Search Input (Only when on standings tab) */}

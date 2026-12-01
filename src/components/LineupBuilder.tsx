@@ -36,6 +36,11 @@ import confetti from 'canvas-confetti';
 import { ComputedPlayerStats, LineupMatchState, TeamLineup, KitColor, Formation6v6, Player, MatchRecord } from '../types';
 import { FORMATIONS_6V6, KIT_COLORS } from '../utils/formations6v6';
 import { evaluateMatchBalance, autoBalanceTeams } from '../utils/teamBalanceCalculator';
+import {
+  getPlayerPairStats,
+  HIGH_CHEMISTRY_MIN_WIN_RATE,
+  MIN_DUO_MATCHES_FOR_HONOR,
+} from '../utils/duoChemistry';
 import { ExportLineupImageModal } from './ExportLineupImageModal';
 import { getTodayISODate, formatLiveKurdishFullDate } from '../utils/dateHelper';
 import { parseDate } from '../utils/dateFormatter';
@@ -202,6 +207,14 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
   const [outcomeSuccessMessage, setOutcomeSuccessMessage] = useState<string | null>(null);
   const [isOutcomePanelOpen, setIsOutcomePanelOpen] = useState(true);
 
+  useEffect(() => {
+    if (isAdmin) return;
+    setSelectedSlot(null);
+    setIsPlayerPickerOpen(false);
+    setSwapSource(null);
+    setDraggingSlot(null);
+  }, [isAdmin]);
+
   // Save changes to localStorage
   useEffect(() => {
     if (isAdmin) saveLineupToStorage(matchState);
@@ -235,7 +248,6 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
   const playerMap = useMemo(() => {
     return new Map(players.map((p) => [p.id, p]));
   }, [players]);
-
   // List of assigned player IDs for Team A & Team B
   const teamAPlayerIds = useMemo(() => {
     return [...matchState.teamA.starterIds, ...matchState.teamA.substituteIds].filter(
@@ -257,8 +269,64 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
     return teamBPlayerIds.map((id) => playerMap.get(id)).filter(Boolean) as ComputedPlayerStats[];
   }, [teamBPlayerIds, playerMap]);
 
+  const highChemistryPairs = useMemo(() => {
+    const teams = [
+      { name: matchState.teamA.name, playerIds: teamAPlayerIds },
+      { name: matchState.teamB.name, playerIds: teamBPlayerIds },
+    ];
+    const notices: Array<{
+      key: string;
+      teamName: string;
+      player1Name: string;
+      player2Name: string;
+      matchesTogether: number;
+      winRate: number;
+    }> = [];
+
+    teams.forEach((team) => {
+      const uniqueIds = [...new Set(team.playerIds)];
+      for (let first = 0; first < uniqueIds.length; first += 1) {
+        for (let second = first + 1; second < uniqueIds.length; second += 1) {
+          const player1 = playerMap.get(uniqueIds[first]);
+          const player2 = playerMap.get(uniqueIds[second]);
+          if (!player1 || !player2) continue;
+
+          const stats = getPlayerPairStats(player1.id, player2.id, matchHistory);
+          if (
+            stats.sameTeamMatches < MIN_DUO_MATCHES_FOR_HONOR ||
+            stats.chemistryWinRate < HIGH_CHEMISTRY_MIN_WIN_RATE
+          ) continue;
+
+          notices.push({
+            key: `${team.name}:${player1.id}:${player2.id}`,
+            teamName: team.name,
+            player1Name: player1.name,
+            player2Name: player2.name,
+            matchesTogether: stats.sameTeamMatches,
+            winRate: stats.chemistryWinRate,
+          });
+        }
+      }
+    });
+
+    return notices.sort((a, b) =>
+      b.winRate - a.winRate ||
+      b.matchesTogether - a.matchesTogether ||
+      a.player1Name.localeCompare(b.player1Name) ||
+      a.player2Name.localeCompare(b.player2Name),
+    );
+  }, [
+    matchHistory,
+    matchState.teamA.name,
+    matchState.teamB.name,
+    playerMap,
+    teamAPlayerIds,
+    teamBPlayerIds,
+  ]);
+
   // Quick 1-Click Outcome Selector
   const handleSelectOutcome = (outcome: 'A' | 'draw' | 'B') => {
+    if (!isAdmin) return;
     setSelectedOutcome(outcome);
     if (!customScoreMode) {
       if (outcome === 'A') {
@@ -364,6 +432,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
 
   // Handle Changing Number of Substitutes (e.g. 0, 1, 2, 3, 4)
   const handleSubCountChange = (newCount: number) => {
+    if (!isAdmin) return;
     updateMatchState((prev) => {
       const resizeSubs = (currentSubs: (string | null)[]) => {
         if (newCount > currentSubs.length) {
@@ -391,6 +460,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
 
   // Assign Player to Slot
   const handleAssignPlayer = (playerId: string | null) => {
+    if (!isAdmin) return;
     if (!selectedSlot) return;
     const { team, type, index } = selectedSlot;
 
@@ -440,6 +510,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
 
   // Swap Two Slots
   const handleSlotClick = (team: 'A' | 'B', type: 'starter' | 'sub', index: number) => {
+    if (!isAdmin) return;
     if (swapSource) {
       // Complete Swap
       if (
@@ -500,6 +571,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
 
   // AI Auto-Balance
   const handleAutoBalance = () => {
+    if (!isAdmin) return;
     const available = players.filter((p) => p.status !== 'injured');
     const balanced = autoBalanceTeams(available, matchState.subCount);
     const fillSlots = (ids: string[], count: number) =>
@@ -522,6 +594,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
 
   // Clear All Players from Pitch
   const handleClearPitch = () => {
+    if (!isAdmin) return;
     if (window.confirm('ئایا دڵنیایت لە بەتاڵکردنەوەی هەموو شوێنەکانی یاریگاکە؟')) {
       updateMatchState((prev) => ({
         ...prev,
@@ -563,6 +636,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
 
   // Reset positions back to preset formation
   const handleResetPositions = (team: 'A' | 'B') => {
+    if (!isAdmin) return;
     updateMatchState((prev) => {
       const teamKey = team === 'A' ? 'teamA' : 'teamB';
       const formKey = prev[teamKey].formation;
@@ -581,6 +655,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
 
   // Change formation preset and update positions accordingly
   const handleFormationChange = (team: 'A' | 'B', newFormation: Formation6v6) => {
+    if (!isAdmin) return;
     const formPreset = FORMATIONS_6V6[newFormation] || FORMATIONS_6V6['1-2-2-1'];
     const newPositions = team === 'A' ? formPreset.positionsA : formPreset.positionsB;
     updateMatchState((prev) => {
@@ -602,6 +677,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
     team: 'A' | 'B',
     index: number
   ) => {
+    if (!isAdmin) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.stopPropagation();
     try {
@@ -618,6 +694,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
   };
 
   const handleTokenPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isAdmin) return;
     if (!draggingSlot || !pitchRef.current) return;
 
     const deltaX = Math.abs(e.clientX - draggingSlot.startX);
@@ -667,6 +744,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
     team: 'A' | 'B',
     index: number
   ) => {
+    if (!isAdmin) return;
     try {
       (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
     } catch (_) {}
@@ -717,6 +795,8 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
           {/* Quick Actions & Export */}
           <div className="flex items-center gap-2 flex-wrap self-end lg:self-auto">
             
+            {isAdmin && (
+            <>
             {/* Explicit Save Lineup Button */}
             <button
               onClick={handleManualSave}
@@ -758,6 +838,8 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
             >
               <RotateCcw className="w-4 h-4" />
             </button>
+            </>
+            )}
 
             {/* Export As Image Button */}
             <button
@@ -772,6 +854,29 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
 
         </div>
 
+        {highChemistryPairs.length > 0 && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mt-4 rounded-2xl border border-violet-200 bg-violet-50 px-3 py-2.5 text-xs text-violet-950 sm:px-4"
+          >
+            <div className="font-black">⚡ Duo Chemistry / هاوتیپی بەرز</div>
+            <p className="mt-0.5 text-violet-800">
+              تەنها زانیارییە و هیچ کاریگەرییەکی لەسەر پێکهاتە یان هاوسەنگکردنی تیمەکان نییە.
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {highChemistryPairs.slice(0, 3).map((pair) => (
+                <span
+                  key={pair.key}
+                  className="max-w-full break-words rounded-lg border border-violet-200 bg-white px-2 py-1 font-bold"
+                >
+                  {pair.player1Name} + {pair.player2Name} · {pair.teamName} · {pair.winRate}% W / {pair.matchesTogether} یاری
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Match Settings Strip (Substitutes count, Match Title, Date) */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-5 pt-4 border-t border-slate-200 text-xs">
           
@@ -784,6 +889,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
               type="text"
               value={matchState.title}
               onChange={(e) => updateMatchState({ ...matchState, title: e.target.value })}
+              readOnly={!isAdmin}
               placeholder="نموونە: یاری دۆستانەی سێشەممە"
               className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-1.5 text-slate-900 font-bold focus:bg-white focus:outline-none focus:border-emerald-500"
             />
@@ -795,19 +901,20 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
               <label className="text-slate-600 font-bold text-xs">
                 بەرواری یاری:
               </label>
-              <button
+              {isAdmin && <button
                 type="button"
                 onClick={() => updateMatchState({ ...matchState, date: getTodayISODate() })}
                 className="text-[11px] font-bold text-emerald-600 hover:text-emerald-700 flex items-center gap-1 cursor-pointer"
               >
                 <Calendar className="w-3 h-3" />
                 <span>ئەمڕۆ</span>
-              </button>
+              </button>}
             </div>
             <input
               type="date"
               value={matchState.date}
               onChange={(e) => updateMatchState({ ...matchState, date: e.target.value })}
+              disabled={!isAdmin}
               className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-1.5 text-slate-900 font-bold focus:bg-white focus:outline-none focus:border-emerald-500 text-sm"
             />
             <div className="mt-1 text-[11px] text-emerald-700 font-medium">
@@ -821,7 +928,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
               <span>ژمارەی یاریزانە یەدەگەکان (Substitutes):</span>
               <span className="text-emerald-700 font-extrabold">{matchState.subCount} یەدەگ</span>
             </label>
-            <div className="flex items-center gap-1">
+            {isAdmin && <div className="flex items-center gap-1">
               {[0, 1, 2, 3, 4].map((count) => (
                 <button
                   key={count}
@@ -835,7 +942,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
                   {count === 0 ? 'بێ یەدەگ' : `${count} یەدەگ`}
                 </button>
               ))}
-            </div>
+            </div>}
           </div>
 
         </div>
@@ -866,6 +973,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
               <input
                 type="text"
                 value={matchState.teamA.name}
+                readOnly={!isAdmin}
                 onChange={(e) =>
                   updateMatchState({
                     ...matchState,
@@ -881,6 +989,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
               <label className="block text-slate-600 font-bold mb-1">ڕەنگی جلی یاریزان:</label>
               <select
                 value={matchState.teamA.color}
+                disabled={!isAdmin}
                 onChange={(e) =>
                   updateMatchState({
                     ...matchState,
@@ -901,7 +1010,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="text-slate-600 font-bold">پێکهاتەی تەکتیکی:</label>
-                {matchState.teamA.customPositions && (
+                {isAdmin && matchState.teamA.customPositions && (
                   <button
                     type="button"
                     onClick={() => handleResetPositions('A')}
@@ -915,6 +1024,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
               </div>
               <select
                 value={matchState.teamA.formation}
+                disabled={!isAdmin}
                 onChange={(e) => handleFormationChange('A', e.target.value as Formation6v6)}
                 className="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5 font-bold text-slate-900 focus:bg-white focus:border-emerald-500"
               >
@@ -949,6 +1059,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
               <input
                 type="text"
                 value={matchState.teamB.name}
+                readOnly={!isAdmin}
                 onChange={(e) =>
                   updateMatchState({
                     ...matchState,
@@ -964,6 +1075,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
               <label className="block text-slate-600 font-bold mb-1">ڕەنگی جلی یاریزان:</label>
               <select
                 value={matchState.teamB.color}
+                disabled={!isAdmin}
                 onChange={(e) =>
                   updateMatchState({
                     ...matchState,
@@ -984,7 +1096,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="text-slate-600 font-bold">پێکهاتەی تەکتیکی:</label>
-                {matchState.teamB.customPositions && (
+                {isAdmin && matchState.teamB.customPositions && (
                   <button
                     type="button"
                     onClick={() => handleResetPositions('B')}
@@ -998,6 +1110,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
               </div>
               <select
                 value={matchState.teamB.formation}
+                disabled={!isAdmin}
                 onChange={(e) => handleFormationChange('B', e.target.value as Formation6v6)}
                 className="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5 font-bold text-slate-900 focus:bg-white focus:border-emerald-500"
               >
@@ -1077,7 +1190,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
         </div>
 
         {/* Swap Mode Indicator */}
-        {swapSource && (
+        {isAdmin && swapSource && (
           <div className="p-3 bg-amber-50 border border-amber-300 rounded-2xl flex items-center justify-between text-xs text-amber-900 animate-pulse">
             <div className="flex items-center gap-2">
               <ArrowRightLeft className="w-4 h-4 text-amber-700" />
@@ -1097,6 +1210,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
       </div>
 
       {/* 4. SMART MATCH OUTCOME & AUTOMATIC POINTS ALLOCATOR */}
+      {isAdmin && (
       <div className="bg-gradient-to-br from-slate-900 via-slate-950 to-slate-900 text-white rounded-3xl border-2 border-emerald-500/40 p-5 sm:p-6 shadow-xl relative overflow-hidden">
         
         {/* Ambient Glow */}
@@ -1495,6 +1609,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
                       <span className="font-bold text-slate-300 truncate max-w-[100px]">{m.teamBName}</span>
                       {onDeleteMatchHistory && (
                         <button
+                          type="button"
                           onClick={() => onDeleteMatchHistory(m.id)}
                           className="p-1 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-slate-800 transition"
                           title="سڕینەوە و گەڕاندنەوەی خاڵەکان"
@@ -1512,6 +1627,27 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
         )}
 
       </div>
+      )}
+
+      {!isAdmin && matchHistory.length > 0 && (
+        <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm" aria-label="Recent match results">
+          <h3 className="mb-3 text-sm font-black text-slate-900">دوایین ئەنجامەکانی یاری</h3>
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
+            {matchHistory.slice(0, 4).map((match) => (
+              <div
+                key={match.id}
+                className="flex shrink-0 items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+              >
+                <span className="max-w-[100px] truncate font-bold text-slate-700">{match.teamAName}</span>
+                <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-black text-amber-600">
+                  {match.scoreA} - {match.scoreB}
+                </span>
+                <span className="max-w-[100px] truncate font-bold text-slate-700">{match.teamBName}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* 5. THE INTERACTIVE TACTICAL FOOTBALL PITCH */}
       <div className="relative bg-slate-900 rounded-3xl p-3 sm:p-5 shadow-xl border-4 border-slate-800 overflow-hidden">
@@ -1536,18 +1672,18 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
         <div className="mb-3.5 flex items-center justify-between flex-wrap gap-2 px-3 py-2 rounded-2xl bg-slate-800/80 border border-slate-700/80 text-xs">
           <div className="flex items-center gap-2 text-emerald-400 font-bold">
             <Move className="w-4 h-4 text-emerald-400 shrink-0 animate-pulse" />
-            <span>دەتوانیت بە ماوس شوێنی هەر یاریزانێک لەسەر یاریگاکە بە دڵی خۆت ڕابکێشیت و بگوازیتەوە</span>
+            <span>{isAdmin ? 'دەتوانیت شوێنی یاریزانان لەسەر یاریگاکە بگۆڕیت.' : 'پێکهاتەی یاریگاکە بە شێوەی خوێندنەوە پیشان دەدرێت.'}</span>
           </div>
           <div className="flex items-center gap-2 text-[11px] text-slate-400">
-            <span>(کلیک بکە بۆ گۆڕین یان ڕایکێشە بۆ دانانی شوێن)</span>
+            {isAdmin && <span>(کلیک بکە بۆ گۆڕین یان ڕایکێشە بۆ دانانی شوێن)</span>}
           </div>
         </div>
 
         {/* Pitch Container with Grass Pattern */}
         <div 
           ref={pitchRef}
-          onPointerMove={handleTokenPointerMove}
-          onPointerCancel={handleTokenPointerCancel}
+          onPointerMove={isAdmin ? handleTokenPointerMove : undefined}
+          onPointerCancel={isAdmin ? handleTokenPointerCancel : undefined}
           className="relative w-full aspect-[9/13] sm:aspect-[4/5] md:aspect-[3/4] max-w-4xl mx-auto rounded-2xl overflow-hidden bg-emerald-700 border-2 border-white/80 shadow-2xl select-none touch-none"
         >
           
@@ -1609,9 +1745,9 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
               <div
                 key={`b-starter-${idx}`}
                 style={{ top: `${pos.y}%`, left: `${pos.x}%` }}
-                onPointerDown={(e) => handleTokenPointerDown(e, 'B', idx)}
-                onPointerUp={(e) => handleTokenPointerUp(e, 'B', idx)}
-                className={`absolute -translate-x-1/2 -translate-y-1/2 cursor-grab active:cursor-grabbing select-none ${
+                onPointerDown={isAdmin ? (e) => handleTokenPointerDown(e, 'B', idx) : undefined}
+                onPointerUp={isAdmin ? (e) => handleTokenPointerUp(e, 'B', idx) : undefined}
+                className={`absolute -translate-x-1/2 -translate-y-1/2 ${isAdmin ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'} select-none ${
                   isDragging 
                     ? 'z-40 scale-115 transition-none drop-shadow-2xl' 
                     : 'transition-all duration-500 ease-out z-20 hover:scale-105'
@@ -1638,8 +1774,10 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
                         ) : (
                           <span className="text-xs sm:text-sm font-bold">{player.name.slice(0, 2)}</span>
                         )
-                      ) : (
+                      ) : isAdmin ? (
                         <Plus className="w-4 h-4" />
+                      ) : (
+                        <span className="text-sm">—</span>
                       )}
                     </div>
 
@@ -1681,9 +1819,9 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
               <div
                 key={`a-starter-${idx}`}
                 style={{ top: `${pos.y}%`, left: `${pos.x}%` }}
-                onPointerDown={(e) => handleTokenPointerDown(e, 'A', idx)}
-                onPointerUp={(e) => handleTokenPointerUp(e, 'A', idx)}
-                className={`absolute -translate-x-1/2 -translate-y-1/2 cursor-grab active:cursor-grabbing select-none ${
+                onPointerDown={isAdmin ? (e) => handleTokenPointerDown(e, 'A', idx) : undefined}
+                onPointerUp={isAdmin ? (e) => handleTokenPointerUp(e, 'A', idx) : undefined}
+                className={`absolute -translate-x-1/2 -translate-y-1/2 ${isAdmin ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'} select-none ${
                   isDragging 
                     ? 'z-40 scale-115 transition-none drop-shadow-2xl' 
                     : 'transition-all duration-500 ease-out z-20 hover:scale-105'
@@ -1710,8 +1848,10 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
                         ) : (
                           <span className="text-xs sm:text-sm font-bold">{player.name.slice(0, 2)}</span>
                         )
-                      ) : (
+                      ) : isAdmin ? (
                         <Plus className="w-4 h-4" />
+                      ) : (
+                        <span className="text-sm">—</span>
                       )}
                     </div>
 
@@ -1760,7 +1900,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
                 </h4>
               </div>
               <span className="text-[10px] text-slate-500 font-bold">
-                کلیک بکە بۆ دیاریکردن یان گۆڕینەوە
+                {isAdmin ? 'کلیک بکە بۆ دیاریکردن یان گۆڕینەوە' : 'تەنها بۆ بینین'}
               </span>
             </div>
 
@@ -1772,8 +1912,8 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
                 return (
                   <div
                     key={`a-sub-${idx}`}
-                    onClick={() => handleSlotClick('A', 'sub', idx)}
-                    className={`flex items-center gap-2 p-2 rounded-2xl border-2 cursor-pointer transition ${
+                    onClick={isAdmin ? () => handleSlotClick('A', 'sub', idx) : undefined}
+                    className={`flex items-center gap-2 p-2 rounded-2xl border-2 ${isAdmin ? 'cursor-pointer' : 'cursor-default'} transition ${
                       isSwapTarget
                         ? 'border-yellow-500 bg-yellow-100 shadow-md animate-pulse'
                         : player
@@ -1791,8 +1931,10 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
                           ) : (
                             player.name.slice(0, 2)
                           )
-                        ) : (
+                        ) : isAdmin ? (
                           <Plus className="w-4 h-4" />
+                        ) : (
+                          <span className="text-sm">—</span>
                         )}
                       </div>
                       {player && (
@@ -1832,7 +1974,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
                 </h4>
               </div>
               <span className="text-[10px] text-slate-500 font-bold">
-                کلیک بکە بۆ دیاریکردن یان گۆڕینەوە
+                {isAdmin ? 'کلیک بکە بۆ دیاریکردن یان گۆڕینەوە' : 'تەنها بۆ بینین'}
               </span>
             </div>
 
@@ -1844,8 +1986,8 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
                 return (
                   <div
                     key={`b-sub-${idx}`}
-                    onClick={() => handleSlotClick('B', 'sub', idx)}
-                    className={`flex items-center gap-2 p-2 rounded-2xl border-2 cursor-pointer transition ${
+                    onClick={isAdmin ? () => handleSlotClick('B', 'sub', idx) : undefined}
+                    className={`flex items-center gap-2 p-2 rounded-2xl border-2 ${isAdmin ? 'cursor-pointer' : 'cursor-default'} transition ${
                       isSwapTarget
                         ? 'border-blue-500 bg-blue-100 shadow-md animate-pulse'
                         : player
@@ -1863,8 +2005,10 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
                           ) : (
                             player.name.slice(0, 2)
                           )
-                        ) : (
+                        ) : isAdmin ? (
                           <Plus className="w-4 h-4" />
+                        ) : (
+                          <span className="text-sm">—</span>
                         )}
                       </div>
                       {player && (
@@ -1906,7 +2050,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
               <span>یاریزانە بەردەستەکانی تر لە خولەکەدا ({unassignedPlayers.length} یاریزان)</span>
             </h4>
             <span className="text-[11px] text-slate-500 font-medium">
-              دەتوانیت هەر یاریزانێک دیاری بکەیت و لەسەر یاریگاکە دایبنێیت
+              {isAdmin ? 'هەر یاریزانێک بۆ پێکهاتە دیاری بکە' : 'لیستی یاریزانە بەردەستەکان'}
             </span>
           </div>
 
@@ -1914,13 +2058,15 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
             {unassignedPlayers.map((player) => (
               <div
                 key={player.id}
-                onClick={() => {
+                onClick={isAdmin ? () => {
                   // If slot is selected, assign directly
                   if (selectedSlot) {
                     handleAssignPlayer(player.id);
                   }
-                }}
-                className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 cursor-pointer transition shrink-0"
+                } : undefined}
+                className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 transition shrink-0 ${
+                  isAdmin ? 'bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 cursor-pointer' : 'bg-slate-50 cursor-default'
+                }`}
               >
                 <div className="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-800 font-bold text-[10px] flex items-center justify-center overflow-hidden">
                   {player.avatar ? (
@@ -1938,7 +2084,7 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
       )}
 
       {/* Modal 1: Quick Player Picker Modal */}
-      {isPlayerPickerOpen && selectedSlot && (
+      {isAdmin && isPlayerPickerOpen && selectedSlot && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs">
           <div className="relative w-full max-w-lg bg-white border border-slate-200 rounded-3xl p-5 sm:p-6 shadow-2xl my-auto text-slate-900 max-h-[85vh] flex flex-col">
             

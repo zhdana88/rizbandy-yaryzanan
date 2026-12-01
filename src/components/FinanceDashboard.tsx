@@ -35,6 +35,7 @@ import {
   computeMultiSessionSummary, 
   calculatePlayerDebtsUpToSession,
   getFinanceRecordStatus,
+  getSessionPlayerDebt,
   isGoalkeeper,
   KURDISH_MONTHS 
 } from '../utils/financeUtils';
@@ -156,13 +157,15 @@ const FinanceAmountInput: React.FC<FinanceAmountInputProps> = ({
 };
 
 interface FinanceDashboardProps {
+  isAdmin: boolean;
   players: Player[];
   sessions: WeeklyFinanceSession[];
-  onSaveSessions: (sessions: WeeklyFinanceSession[]) => void;
+  onSaveSessions: React.Dispatch<React.SetStateAction<WeeklyFinanceSession[]>>;
   leagueTitle?: string;
 }
 
 const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
+  isAdmin,
   players,
   sessions,
   onSaveSessions,
@@ -228,6 +231,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
   }, [financeTextColor, isDark]);
 
   const handlePageColorChange = (newHex: string) => {
+    if (!isAdmin) return;
     setFinancePageBg(newHex);
     try {
       localStorage.setItem('finance_page_bg_color', newHex);
@@ -237,6 +241,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
   };
 
   const handleTextColorChange = (newHex: string) => {
+    if (!isAdmin) return;
     setFinanceTextColor(newHex);
     try {
       localStorage.setItem('finance_text_color', newHex);
@@ -298,6 +303,11 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
       || createInitialSession(selectedDate);
   }, [persistedSessions, selectedDate]);
 
+  const debtEditDate = [...matrixTuesdays].reverse().find(
+    (date) => !sessionMap.get(date)?.isCancelled,
+  ) || selectedDate;
+  const debtEditSession = sessionMap.get(debtEditDate) || createInitialSession(debtEditDate);
+
   const matrixSummary = useMemo(() => {
     return computeMultiSessionSummary(persistedSessions, matrixTuesdays);
   }, [matrixTuesdays, persistedSessions]);
@@ -314,27 +324,39 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
     setTimeout(() => setSaveBannerMessage(''), 2000);
   };
 
-  const updateSingleSession = (newSession: WeeklyFinanceSession) => {
-    const recordedSession = { ...newSession, isManuallyRecorded: true };
-    const index = persistedSessions.findIndex((s) => s.date === recordedSession.date);
-    let updatedSessions: WeeklyFinanceSession[];
-    if (index >= 0) {
-      updatedSessions = [...persistedSessions];
-      updatedSessions[index] = recordedSession;
-    } else {
-      updatedSessions = [...persistedSessions, recordedSession];
-    }
-    onSaveSessions(updatedSessions);
+  const updateSessionByDate = (
+    date: string,
+    update: (session: WeeklyFinanceSession) => WeeklyFinanceSession,
+  ) => {
+    if (!isAdmin) return;
+    const emptySession = createInitialSession(date);
+    onSaveSessions((currentSessions) => {
+      const index = currentSessions.findIndex((session) => session.date === date);
+      const current = index >= 0 ? currentSessions[index] : emptySession;
+      const recordedSession = { ...update(current), isManuallyRecorded: true };
+      if (index >= 0) {
+        const updatedSessions = [...currentSessions];
+        updatedSessions[index] = recordedSession;
+        return updatedSessions;
+      }
+      return [...currentSessions, recordedSession];
+    });
     triggerSaveBanner();
   };
 
+  const updateSingleSession = (newSession: WeeklyFinanceSession) => {
+    updateSessionByDate(newSession.date, () => newSession);
+  };
+
   const openEditPlayerFeeModal = () => {
+    if (!isAdmin) return;
     if (currentSession.isCancelled) return;
     setCustomPlayerFeeInput(String(currentSession.standardFeePerPlayer));
     setIsEditPlayerFeeModalOpen(true);
   };
 
   const handleSavePlayerFeeModal = () => {
+    if (!isAdmin) return;
     if (currentSession.isCancelled) return;
     const fee = normalizeAmount(Number(customPlayerFeeInput) || 0);
     const updatedRecords: Record<string, PlayerFinanceRecord> = {};
@@ -366,6 +388,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
   };
 
   const openEditPitchModal = () => {
+    if (!isAdmin) return;
     if (currentSession.isCancelled) return;
     const currentCost = Number(currentSession.pitchCost) || 0;
     setCustomPitchTotalInput(String(currentCost));
@@ -373,6 +396,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
   };
 
   const handleSavePitchModal = () => {
+    if (!isAdmin) return;
     if (currentSession.isCancelled) return;
     updateSingleSession({
       ...currentSession,
@@ -382,12 +406,14 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
   };
 
   const openEditExpensesModal = () => {
+    if (!isAdmin) return;
     if (currentSession.isCancelled) return;
     setTempExpenseItems([...(currentSession.otherExpenses || [])]);
     setIsEditExpensesModalOpen(true);
   };
 
   const handleSaveExpensesModal = () => {
+    if (!isAdmin) return;
     if (currentSession.isCancelled) return;
     const validItems = tempExpenseItems.filter(
       (item) => item.title.trim() && Number.isFinite(item.amount) && item.amount > 0,
@@ -404,58 +430,76 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
     tuesdayDate: string, 
     newStatus: PlayerAttendanceStatus
   ) => {
-    const session = sessionMap.get(tuesdayDate) || createInitialSession(tuesdayDate);
-    if (session.isCancelled) return;
-
-    const existingRec = session.records[playerId];
-    if (newStatus === 'pending') {
-      const records = { ...session.records };
-      delete records[playerId];
-      updateSingleSession({ ...session, records });
-      return;
-    }
-
+    if (!isAdmin) return;
     const player = players.find((item) => item.id === playerId);
-    const previousDebt = existingRec?.previousDebt
-      ?? calculatePlayerDebtsUpToSession(persistedSessions, tuesdayDate, players)[playerId]
-      ?? 0;
-    const isExempt = newStatus === 'exempt';
-    const attended = newStatus !== 'absent';
-    const standardFee = newStatus === 'attended' ? Number(session.standardFeePerPlayer) || 0 : 0;
-    const paidAmount = newStatus === 'attended' ? (existingRec?.paidAmount ?? null) : 0;
-    const totalRequired = standardFee + previousDebt;
-    const currentDebt = newStatus === 'attended'
-      ? paidAmount === null ? previousDebt : Math.max(0, totalRequired - paidAmount)
-      : previousDebt;
+    updateSessionByDate(tuesdayDate, (session) => {
+      if (session.isCancelled) return session;
 
-    const updatedSession: WeeklyFinanceSession = {
-      ...session,
-      records: {
-        ...session.records,
-        [playerId]: {
-          ...(existingRec || {}),
-          playerId,
-          playerName: player?.name || existingRec?.playerName || '',
-          attended,
-          status: newStatus,
-          isExempt,
-          standardFee,
-          previousDebt,
-          totalRequired,
-          paidAmount,
-          currentDebt,
-          isSettled: newStatus === 'attended'
-            ? paidAmount != null && currentDebt === 0
-            : currentDebt === 0,
-          note: newStatus === 'exempt' ? 'بەخشراو' : newStatus === 'absent' ? 'نەهاتووە' : ''
-        }
+      const existingRec = session.records[playerId];
+      if (newStatus === 'pending') {
+        const records = { ...session.records };
+        delete records[playerId];
+        return { ...session, records };
       }
-    };
 
-    updateSingleSession(updatedSession);
+      const previousDebt = existingRec?.previousDebt
+        ?? calculatePlayerDebtsUpToSession(persistedSessions, tuesdayDate, players)[playerId]
+        ?? 0;
+      const isExempt = newStatus === 'exempt';
+      const attended = newStatus !== 'absent';
+      const standardFee = newStatus === 'attended' ? Number(session.standardFeePerPlayer) || 0 : 0;
+      const paidAmount = newStatus === 'attended' ? (existingRec?.paidAmount ?? null) : 0;
+      const totalRequired = standardFee + previousDebt;
+      const currentDebt = newStatus === 'attended'
+        ? paidAmount === null ? previousDebt : Math.max(0, totalRequired - paidAmount)
+        : previousDebt;
+
+      return {
+        ...session,
+        records: {
+          ...session.records,
+          [playerId]: {
+            ...(existingRec || {}),
+            playerId,
+            playerName: player?.name || existingRec?.playerName || '',
+            attended,
+            status: newStatus,
+            isExempt,
+            standardFee,
+            previousDebt,
+            totalRequired,
+            paidAmount,
+            currentDebt,
+            isSettled: newStatus === 'attended'
+              ? paidAmount != null && currentDebt === 0
+              : currentDebt === 0,
+            note: newStatus === 'exempt' ? 'بەخشراو' : newStatus === 'absent' ? 'نەهاتووە' : ''
+          }
+        }
+      };
+    });
+  };
+
+  const handleManualDebtChange = (
+    playerId: string,
+    amount: number | null,
+    tuesdayDate: string = debtEditDate,
+  ) => {
+    if (!isAdmin) return;
+    updateSessionByDate(tuesdayDate, (session) => {
+      if (session.isCancelled) return session;
+      return {
+        ...session,
+        debtOverrides: {
+          ...session.debtOverrides,
+          [playerId]: amount === null ? null : normalizeAmount(amount),
+        },
+      };
+    });
   };
 
   const handleMatrixPaymentChange = (playerId: string, tuesdayDate: string, amount: number | null) => {
+    if (!isAdmin) return;
     const session = sessionMap.get(tuesdayDate) || createInitialSession(tuesdayDate);
     if (session.isCancelled) return;
     const existingRec = session.records[playerId];
@@ -466,9 +510,12 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
     const newDebt = newPaid === null
       ? (Number(existingRec.previousDebt) || 0)
       : Math.max(0, totalReq - newPaid);
+    const debtOverrides = { ...session.debtOverrides };
+    delete debtOverrides[playerId];
 
     const updatedSession: WeeklyFinanceSession = {
       ...session,
+      debtOverrides: Object.keys(debtOverrides).length > 0 ? debtOverrides : undefined,
       records: {
         ...session.records,
         [playerId]: {
@@ -484,11 +531,13 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
   };
 
   const handleToggleSessionCancelled = (tuesdayDate: string) => {
+    if (!isAdmin) return;
     const session = sessionMap.get(tuesdayDate) || createInitialSession(tuesdayDate);
     updateSingleSession({ ...session, isCancelled: !session.isCancelled });
   };
 
   const handlePitchCostChange = (val: number) => {
+    if (!isAdmin) return;
     if (currentSession.isCancelled) return;
     updateSingleSession({
       ...currentSession,
@@ -497,6 +546,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
   };
 
   const handleStandardFeeChange = (val: number) => {
+    if (!isAdmin) return;
     if (currentSession.isCancelled) return;
     const newFee = normalizeAmount(val);
     const updatedRecords: Record<string, PlayerFinanceRecord> = {};
@@ -525,6 +575,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
   };
 
   const handleAddExpense = () => {
+    if (!isAdmin) return;
     if (currentSession.isCancelled) return;
     const newExp: ExpenseItem = {
       id: `exp_${Date.now()}`,
@@ -539,6 +590,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
   };
 
   const handleUpdateExpense = (id: string, title: string, amount: number) => {
+    if (!isAdmin) return;
     if (currentSession.isCancelled) return;
     const updated = (currentSession.otherExpenses || []).map((exp) => 
       exp.id === id ? { ...exp, title, amount: normalizeAmount(amount) } : exp
@@ -550,6 +602,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
   };
 
   const handleDeleteExpense = (id: string) => {
+    if (!isAdmin) return;
     if (currentSession.isCancelled) return;
     const updated = (currentSession.otherExpenses || []).filter((exp) => exp.id !== id);
     updateSingleSession({
@@ -622,9 +675,14 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
       .filter((session) => !session.isCancelled && session.date <= debtCutoff)
       .sort((a, b) => a.date.localeCompare(b.date))
       .forEach((session) => {
-        (Object.values(session.records || {}) as PlayerFinanceRecord[]).forEach((record) => {
-          if (getFinanceRecordStatus(record) !== 'pending' && stats[record.playerId]) {
-            stats[record.playerId].totalDebt = Number(record.currentDebt) || 0;
+        (Object.entries(session.records || {}) as [string, PlayerFinanceRecord][]).forEach(([playerId, record]) => {
+          if (getFinanceRecordStatus(record) !== 'pending' && stats[playerId]) {
+            stats[playerId].totalDebt = getSessionPlayerDebt(session, playerId);
+          }
+        });
+        Object.keys(session.debtOverrides || {}).forEach((playerId) => {
+          if (stats[playerId]) {
+            stats[playerId].totalDebt = getSessionPlayerDebt(session, playerId);
           }
         });
       });
@@ -709,6 +767,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
       }}
     >
       {/* 0. Page Background & Font Color Customizer Toolbar */}
+      {isAdmin && (
       <div className={`p-4 rounded-3xl border flex flex-col gap-3.5 transition-all duration-200 ${
         isDark ? 'bg-slate-900/95 border-slate-800 shadow-xl' : 'bg-white/95 border-slate-200/90 shadow-sm'
       }`}>
@@ -839,6 +898,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
         </div>
 
       </div>
+      )}
 
       {/* 1. Header Banner & View Switcher */}
       <div className={`border rounded-3xl p-5 sm:p-6 shadow-xl relative overflow-hidden transition-colors ${
@@ -941,14 +1001,16 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
           </p>
         </div>
 
-        <div 
-          onClick={openEditPitchModal}
-          className={`border-2 rounded-3xl p-5 shadow-xl relative overflow-hidden transition-all duration-200 cursor-pointer group select-none ${
+        <div
+          onClick={isAdmin ? openEditPitchModal : undefined}
+          className={`border-2 rounded-3xl p-5 shadow-xl relative overflow-hidden transition-all duration-200 group select-none ${
+            isAdmin ? 'cursor-pointer' : ''
+          } ${
             isDark 
               ? 'bg-slate-900 border-blue-500/40 hover:border-blue-400/90 hover:shadow-blue-500/10' 
               : 'bg-white/95 border-blue-500/50 hover:border-blue-500 shadow-sm'
           }`}
-          title="کلیک بکە بۆ گۆڕینی کرێی وەصڵی یاریگا"
+          title={isAdmin ? 'کلیک بکە بۆ گۆڕینی کرێی یاریگا' : undefined}
         >
           <div className="flex items-center justify-between mb-2">
             <span className={`text-xs font-bold transition-colors ${
@@ -957,7 +1019,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
               پارەی وەصڵی ساحە / یاریگا
             </span>
             <div className="flex items-center gap-1.5">
-              <button
+              {isAdmin && <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
@@ -967,7 +1029,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
               >
                 <Edit3 className="w-3 h-3 text-blue-400" />
                 <span>دەستکاری بڕ</span>
-              </button>
+              </button>}
               <div className="w-8 h-8 rounded-xl bg-blue-500/20 text-blue-400 flex items-center justify-center group-hover:scale-110 transition-transform">
                 <Building className="w-4 h-4" />
               </div>
@@ -977,28 +1039,28 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
             isDark ? 'text-blue-400 group-hover:text-blue-300' : 'text-blue-600 group-hover:text-blue-700'
           }`}>
             <span>{formatCurrency(activeSummary.totalPitchRent)}</span>
-            <span className="text-[10px] text-blue-400/60 font-sans font-bold opacity-0 group-hover:opacity-100 transition-opacity">
-              (گۆڕین ✏️)
-            </span>
+            {isAdmin && <span className="text-[10px] text-blue-400/60 font-sans font-bold opacity-0 group-hover:opacity-100 transition-opacity">(گۆڕین ✏️)</span>}
           </div>
           <div className="flex items-center justify-between mt-1.5">
             <p className={`text-[11px] font-medium ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
               کۆی کرێی یاریگا • دەستکاری بۆ {formatDisplayDate(selectedDate)}
             </p>
             <span className="text-[10px] text-blue-500/80 font-bold hidden sm:inline-block">
-              بۆ دەستکاری کلیک بکە 👆
+              {isAdmin && 'بۆ دەستکاری کلیک بکە 👆'}
             </span>
           </div>
         </div>
 
-        <div 
-          onClick={openEditExpensesModal}
-          className={`border-2 rounded-3xl p-5 shadow-xl relative overflow-hidden transition-all duration-200 cursor-pointer group select-none ${
+        <div
+          onClick={isAdmin ? openEditExpensesModal : undefined}
+          className={`border-2 rounded-3xl p-5 shadow-xl relative overflow-hidden transition-all duration-200 group select-none ${
+            isAdmin ? 'cursor-pointer' : ''
+          } ${
             isDark 
               ? 'bg-slate-900 border-amber-500/40 hover:border-amber-400/90 hover:shadow-amber-500/10' 
               : 'bg-white/95 border-amber-500/50 hover:border-amber-500 shadow-sm'
           }`}
-          title="کلیک بکە بۆ گۆڕینی خەرجی پێداویستی و تۆپ"
+          title={isAdmin ? 'کلیک بکە بۆ گۆڕینی خەرجی پێداویستی و تۆپ' : undefined}
         >
           <div className="flex items-center justify-between mb-2">
             <span className={`text-xs font-bold transition-colors ${
@@ -1007,7 +1069,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
               کڕینی پێداویستی و تۆپ
             </span>
             <div className="flex items-center gap-1.5">
-              <button
+              {isAdmin && <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
@@ -1017,7 +1079,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
               >
                 <Edit3 className="w-3 h-3 text-amber-400" />
                 <span>دەستکاری بڕ</span>
-              </button>
+              </button>}
               <div className="w-8 h-8 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center group-hover:scale-110 transition-transform">
                 <Receipt className="w-4 h-4" />
               </div>
@@ -1027,16 +1089,14 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
             isDark ? 'text-amber-400 group-hover:text-amber-300' : 'text-amber-600 group-hover:text-amber-700'
           }`}>
             <span>{formatCurrency(activeSummary.totalOtherExpenses)}</span>
-            <span className="text-[10px] text-amber-400/60 font-sans font-bold opacity-0 group-hover:opacity-100 transition-opacity">
-              (گۆڕین ✏️)
-            </span>
+            {isAdmin && <span className="text-[10px] text-amber-400/60 font-sans font-bold opacity-0 group-hover:opacity-100 transition-opacity">(گۆڕین ✏️)</span>}
           </div>
           <div className="flex items-center justify-between mt-1.5">
             <p className={`text-[11px] font-medium ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
               کۆی خەرجی • دەستکاری بۆ {formatDisplayDate(selectedDate)}
             </p>
             <span className="text-[10px] text-amber-500/80 font-bold hidden sm:inline-block">
-              بۆ دەستکاری کلیک بکە 👆
+              {isAdmin && 'بۆ دەستکاری کلیک بکە 👆'}
             </span>
           </div>
         </div>
@@ -1140,14 +1200,14 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
 
         <div className="w-full md:w-auto flex items-center justify-start md:justify-end gap-2 md:self-auto flex-wrap">
           
-          <button
+          {isAdmin && <button
             onClick={openEditPlayerFeeModal}
             className="px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-400 border border-emerald-500/40 text-xs font-black flex items-center gap-1.5 transition active:scale-95 cursor-pointer shadow-sm"
             title="گۆڕینی بڕی پارەی یاریزان"
           >
             <Edit3 className="w-3.5 h-3.5" />
             <span>بڕی پێویست بۆ هەفتەی هەڵبژێردراو ({currentSession.standardFeePerPlayer > 0 ? formatCurrency(currentSession.standardFeePerPlayer) : 'دیارینەکراو'})</span>
-          </button>
+          </button>}
 
           <button
             onClick={handleCopyTextReport}
@@ -1198,7 +1258,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
             <div className="flex items-center gap-4 flex-wrap">
               <span className={`font-bold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>ڕێنمایی دۆخی یاریزان لە سێشەممەدا:</span>
               
-              <button
+              {isAdmin && <button
                 type="button"
                 disabled={currentSession.isCancelled}
                 onClick={openEditPlayerFeeModal}
@@ -1208,7 +1268,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
                 <span>بڕی پێویست بۆ {formatDisplayDate(selectedDate)} ({currentSession.standardFeePerPlayer > 0 ? formatCurrency(currentSession.standardFeePerPlayer) : 'دیارینەکراو'})</span>
                 <Edit3 className="w-3 h-3 text-emerald-400 mr-1" />
-              </button>
+              </button>}
 
               <span className={`flex items-center gap-1.5 font-bold px-2 py-0.5 rounded-lg border ${
                 isDark ? 'text-amber-300 bg-amber-950/30 border-amber-800/50' : 'text-amber-800 bg-amber-50 border-amber-200'
@@ -1292,7 +1352,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
                             </div>
                           )}
                           
-                          <div className="mt-1.5 flex items-center justify-center gap-1 flex-wrap">
+                          {isAdmin && <div className="mt-1.5 flex items-center justify-center gap-1 flex-wrap">
                             <button
                               type="button"
                               onClick={() => handleToggleSessionCancelled(tDate)}
@@ -1304,7 +1364,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
                             >
                               {s?.isCancelled ? 'گەڕاندنەوەی هەفتە' : 'یاری نەکرێ / هەڵوەشاوە'}
                             </button>
-                          </div>
+                          </div>}
                         </th>
                       );
                     })}
@@ -1334,6 +1394,13 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
                     filteredPlayers.map((player, idx) => {
                       const pStat = playerMatrixStats[player.id] || { totalPaid: 0, totalDebt: 0, matchCount: 0, exemptCount: 0, absentCount: 0 };
                       const isGK = isGoalkeeper(player);
+                      const hasDebtOverride = Boolean(
+                        debtEditSession.debtOverrides
+                        && Object.prototype.hasOwnProperty.call(debtEditSession.debtOverrides, player.id),
+                      );
+                      const debtInputValue = hasDebtOverride
+                        ? debtEditSession.debtOverrides?.[player.id] ?? null
+                        : pStat.totalDebt;
 
                       return (
                         <tr key={player.id} className={`group ${isDark ? 'hover:bg-slate-800/50' : 'hover:bg-slate-50'}`}>
@@ -1410,7 +1477,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
                                   <select
                                     value={status}
                                     onChange={(e) => handlePlayerStatusChange(player.id, tDate, e.target.value as PlayerAttendanceStatus)}
-                                    disabled={session?.isCancelled}
+                                    disabled={!isAdmin || session?.isCancelled}
                                     className={`w-28 rounded-lg px-1.5 py-1 text-[11px] font-black border text-center cursor-pointer transition ${
                                       isExempt
                                         ? (isDark ? 'bg-cyan-950 text-cyan-300 border-cyan-600/70' : 'bg-cyan-50 text-cyan-800 border-cyan-300')
@@ -1435,7 +1502,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
                                         emptyValue={null}
                                         placeholder="بەتاڵ"
                                         onAmountChange={(amount) => handleMatrixPaymentChange(player.id, tDate, amount)}
-                                        disabled={session?.isCancelled}
+                                        disabled={!isAdmin || session?.isCancelled}
                                         className={`w-20 rounded-lg px-1.5 py-0.5 text-center font-mono font-black text-xs border focus:outline-none transition ${
                                           isPaidFull
                                             ? (isDark ? 'bg-emerald-950/80 border-emerald-500/60 text-emerald-300' : 'bg-white border-emerald-400 text-emerald-700 shadow-xs')
@@ -1466,15 +1533,21 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
                           <td className={`py-3 px-4 text-center font-mono font-black ${
                             isDark ? 'bg-rose-950/20' : 'bg-rose-50/30'
                           }`}>
-                            {pStat.totalDebt > 0 ? (
-                              <span className={`px-2.5 py-1 rounded-xl border shadow-sm inline-block ${
-                                isDark ? 'text-rose-400 bg-rose-950 border-rose-800/80' : 'text-rose-700 bg-rose-100 border-rose-300'
-                              }`}>
-                                {formatCurrency(pStat.totalDebt)}
-                              </span>
-                            ) : (
-                              <span className="text-emerald-500 font-bold">0</span>
-                            )}
+                            <FinanceAmountInput
+                              key={`debt-${player.id}`}
+                              value={debtInputValue}
+                              emptyValue={null}
+                              aria-label={`قەرزی ${player.name}`}
+                              disabled={!isAdmin || debtEditSession.isCancelled}
+                              onAmountChange={(amount) => handleManualDebtChange(player.id, amount)}
+                              className={`w-24 rounded-lg px-2 py-1 text-center font-mono font-black text-xs border focus:outline-none transition ${
+                                debtInputValue === null
+                                  ? (isDark ? 'bg-slate-950 border-slate-700 text-slate-300' : 'bg-white border-slate-300 text-slate-700')
+                                  : debtInputValue > 0
+                                  ? (isDark ? 'bg-rose-950/80 border-rose-500/60 text-rose-300' : 'bg-rose-50 border-rose-300 text-rose-700')
+                                  : (isDark ? 'bg-emerald-950/60 border-emerald-700 text-emerald-300' : 'bg-emerald-50 border-emerald-300 text-emerald-700')
+                              }`}
+                            />
                           </td>
 
                         </tr>
@@ -1570,7 +1643,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
-              <button
+              {isAdmin && <button
                 onClick={() => handleToggleSessionCancelled(selectedDate)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1 cursor-pointer transition ${
                   currentSession.isCancelled
@@ -1580,7 +1653,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
               >
                 <AlertTriangle className="w-3.5 h-3.5" />
                 <span>{currentSession.isCancelled ? 'گەڕاندنەوەی هەفتە' : 'یاری نەکرێ / هەڵوەشاوە'}</span>
-              </button>
+              </button>}
             </div>
 
             <div className="flex items-center gap-3">
@@ -1589,7 +1662,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
                 <FinanceAmountInput
                   key={`fee-${selectedDate}`}
                   value={currentSession.standardFeePerPlayer}
-                  disabled={currentSession.isCancelled}
+                  disabled={!isAdmin || currentSession.isCancelled}
                   onAmountChange={(amount) => handleStandardFeeChange(amount ?? 0)}
                   className={`w-20 border rounded-lg px-2 py-1 text-xs font-bold text-center ${
                     isDark ? 'bg-slate-950 border-slate-700 text-emerald-400' : 'bg-white border-slate-300 text-emerald-600'
@@ -1602,7 +1675,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
                 <FinanceAmountInput
                   key={`pitch-${selectedDate}`}
                   value={currentSession.pitchCost}
-                  disabled={currentSession.isCancelled}
+                  disabled={!isAdmin || currentSession.isCancelled}
                   onAmountChange={(amount) => handlePitchCostChange(amount ?? 0)}
                   className={`w-24 border rounded-lg px-2 py-1 text-xs font-bold text-center ${
                     isDark ? 'bg-slate-950 border-slate-700 text-blue-400' : 'bg-white border-slate-300 text-blue-600'
@@ -1620,14 +1693,14 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
                 <Receipt className="w-4 h-4 text-amber-500" />
                 <span>خەرجییە زیادەکان بۆ ئەم سێشەممەیە:</span>
               </h3>
-              <button
+              {isAdmin && <button
                 onClick={handleAddExpense}
                 disabled={currentSession.isCancelled}
                 className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 border border-amber-500/40 text-xs font-bold flex items-center gap-1 transition cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>زیادکردنی خەرجی</span>
-              </button>
+              </button>}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
@@ -1644,6 +1717,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
                       type="text"
                       value={exp.title}
                       onChange={(e) => handleUpdateExpense(exp.id, e.target.value, exp.amount)}
+                      readOnly={!isAdmin}
                       className={`flex-1 border rounded-lg px-2 py-1 text-xs ${
                         isDark ? 'bg-slate-900 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'
                       }`}
@@ -1652,19 +1726,19 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
                       key={exp.id}
                       value={exp.amount}
                       placeholder="بڕ"
-                      disabled={currentSession.isCancelled}
+                      disabled={!isAdmin || currentSession.isCancelled}
                       onAmountChange={(amount) => handleUpdateExpense(exp.id, exp.title, amount ?? 0)}
                       className={`w-24 border rounded-lg px-2 py-1 text-xs font-bold text-center ${
                         isDark ? 'bg-slate-900 border-slate-700 text-amber-400' : 'bg-white border-slate-300 text-amber-600'
                       }`}
                     />
-                    <button
+                    {isAdmin && <button
                       onClick={() => handleDeleteExpense(exp.id)}
                       disabled={currentSession.isCancelled}
                       className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
-                    </button>
+                    </button>}
                   </div>
                 ))
               )}
@@ -1699,7 +1773,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
                     const rec = currentSession.records[p.id];
                     const status = rec ? getFinanceRecordStatus(rec) : 'pending';
                     const paid = rec?.paidAmount ?? null;
-                    const debt = rec ? rec.currentDebt : 0;
+                    const debt = getSessionPlayerDebt(currentSession, p.id);
                     const isGK = isGoalkeeper(p);
 
                     return (
@@ -1730,7 +1804,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
                           <select
                             value={status}
                             onChange={(e) => handlePlayerStatusChange(p.id, selectedDate, e.target.value as PlayerAttendanceStatus)}
-                            disabled={currentSession.isCancelled}
+                            disabled={!isAdmin || currentSession.isCancelled}
                             className={`border rounded-xl px-2.5 py-1 text-xs font-bold cursor-pointer ${
                               isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-800'
                             }`}
@@ -1748,7 +1822,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
                               value={paid}
                               emptyValue={null}
                               placeholder="بەتاڵ"
-                              disabled={currentSession.isCancelled}
+                              disabled={!isAdmin || currentSession.isCancelled}
                               onAmountChange={(amount) => handleMatrixPaymentChange(p.id, selectedDate, amount)}
                               className={`w-24 border rounded-lg px-2 py-1 text-xs font-bold text-center ${
                                 isDark ? 'bg-slate-950 border-slate-700 text-emerald-400' : 'bg-white border-slate-300 text-emerald-600'
@@ -1763,11 +1837,22 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
                           )}
                         </td>
                         <td className="py-3 px-3 text-center font-mono font-black">
-                          {status === 'pending' || (status === 'attended' && paid === null)
-                            ? <span className="text-slate-400">بەتاڵ</span>
-                            : debt > 0
-                            ? <span className="text-rose-500">{formatCurrency(debt)}</span>
-                            : <span className="text-emerald-500">0</span>}
+                          <FinanceAmountInput
+                            key={`single-debt-${selectedDate}-${p.id}`}
+                            value={
+                              currentSession.debtOverrides
+                              && Object.prototype.hasOwnProperty.call(currentSession.debtOverrides, p.id)
+                                ? currentSession.debtOverrides[p.id]
+                                : debt
+                            }
+                            emptyValue={null}
+                            aria-label={`قەرزی ${p.name}`}
+                            disabled={!isAdmin || currentSession.isCancelled}
+                            onAmountChange={(amount) => handleManualDebtChange(p.id, amount, selectedDate)}
+                            className={`w-24 rounded-lg px-2 py-1 text-xs font-bold text-center border ${
+                              isDark ? 'bg-slate-950 border-slate-700 text-rose-400' : 'bg-white border-slate-300 text-rose-600'
+                            }`}
+                          />
                         </td>
                         <td className="py-3 px-3 text-center">
                           {status === 'exempt' ? (
@@ -1838,7 +1923,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
       </div>
 
       {/* Dynamic Player Fee Editor Modal */}
-      {isEditPlayerFeeModalOpen && (
+      {isAdmin && isEditPlayerFeeModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md overflow-y-auto" dir="rtl">
           <div className="relative w-full max-w-lg bg-slate-900 border-2 border-emerald-500/40 rounded-3xl p-5 sm:p-6 shadow-2xl my-4 text-right">
             <div className="flex items-center justify-between pb-4 border-b border-slate-800">
@@ -1928,7 +2013,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
       )}
 
       {/* 6. Pitch Rent Editor Modal */}
-      {isEditPitchModalOpen && (
+      {isAdmin && isEditPitchModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md overflow-y-auto" dir="rtl">
           <div className="relative w-full max-w-lg bg-slate-900 border-2 border-blue-500/40 rounded-3xl p-5 sm:p-6 shadow-2xl my-4 text-right">
             
@@ -1992,7 +2077,7 @@ const FinanceDashboardComponent: React.FC<FinanceDashboardProps> = ({
       )}
 
       {/* 7. Expenses & Balls Editor Modal */}
-      {isEditExpensesModalOpen && (
+      {isAdmin && isEditExpensesModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md overflow-y-auto" dir="rtl">
           <div className="relative w-full max-w-lg bg-slate-900 border-2 border-amber-500/40 rounded-3xl p-5 sm:p-6 shadow-2xl my-4 text-right">
             
