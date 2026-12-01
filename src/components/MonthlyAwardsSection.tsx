@@ -1,6 +1,6 @@
 import React, {useMemo, useRef, useState} from 'react';
 import {CalendarDays, Crown, Download, Trophy} from 'lucide-react';
-import {exportCanvasImageMobile} from '../utils/mobileExportHelper';
+import {exportCanvasImageMobile, type ExportFileHandle} from '../utils/mobileExportHelper';
 import type {MatchRecord, MonthlyPotmAward, Player, RankingConfig} from '../types';
 import {formatPotmMonthLabel, getMonthlyPotmStandings} from '../utils/monthlyAwards';
 import {PlayerAvatar} from './PlayerAvatar';
@@ -60,17 +60,56 @@ export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
       return;
     }
 
+    const safeMonthKey = selectedMonthKey.replace(/[^a-zA-Z0-9-]/g, '');
+    const fileName = `potm-awards-${safeMonthKey}.png`;
+    const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    const isInAppBrowser = /FBAN|FBAV|Messenger|Instagram|Line\//i.test(navigator.userAgent);
+    const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const supportsDownload = 'download' in document.createElement('a');
+    let saveFileHandle: Promise<ExportFileHandle> | undefined;
+    if (!isMobile) {
+      const savePickerWindow = window as Window & {
+        showSaveFilePicker?: (options: {
+          suggestedName: string;
+          types: Array<{description: string; accept: Record<string, string[]>}>;
+        }) => Promise<ExportFileHandle>;
+      };
+      if (savePickerWindow.showSaveFilePicker) {
+        try {
+          saveFileHandle = savePickerWindow.showSaveFilePicker({
+            suggestedName: fileName,
+            types: [{description: 'PNG image', accept: {'image/png': ['.png']}}],
+          });
+        } catch (error) {
+          console.warn('Could not open the save-file picker; using browser download.', error);
+        }
+      }
+    }
+
+    let fallbackWindow: Window | null = null;
     setIsExporting(true);
-    setExportStatus('');
+    setExportStatus('ئامادەکردنی وێنەکە...');
     let failureStage: 'capture' | 'download' = 'capture';
+    let keepFallbackOpen = false;
     try {
+      if (saveFileHandle) {
+        await saveFileHandle;
+      }
+
+      if (isMobile && (isInAppBrowser || isIOS || !supportsDownload)) {
+        fallbackWindow = window.open('', '_blank');
+        if (fallbackWindow) {
+          fallbackWindow.document.body.textContent = 'ئامادەکردنی وێنەکە...';
+        }
+      }
+
       await document.fonts?.ready;
-      const {toPng} = await import('html-to-image');
+      const {toCanvas} = await import('html-to-image');
       const captureController = new AbortController();
       const captureTimeout = window.setTimeout(() => captureController.abort(), 12000);
-      let imageDataUrl: string;
+      let canvas: HTMLCanvasElement;
       try {
-        imageDataUrl = await toPng(exportTarget, {
+        canvas = await toCanvas(exportTarget, {
           backgroundColor: '#020617',
           cacheBust: true,
           pixelRatio: 2,
@@ -81,7 +120,7 @@ export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
       } catch (captureError) {
         console.warn('Primary POTM image capture failed; trying html2canvas fallback.', captureError);
         const html2canvas = (await import('html2canvas')).default;
-        const canvas = await html2canvas(exportTarget, {
+        canvas = await html2canvas(exportTarget, {
           backgroundColor: '#020617',
           allowTaint: false,
           imageTimeout: 8000,
@@ -89,34 +128,41 @@ export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
           scale: 2,
           useCORS: true,
         });
-        imageDataUrl = canvas.toDataURL('image/png');
       } finally {
         window.clearTimeout(captureTimeout);
       }
 
-      if (!imageDataUrl.startsWith('data:image/png')) {
-        throw new Error('POTM image capture did not produce a PNG.');
-      }
-
-      const safeMonthKey = selectedMonthKey.replace(/[^a-zA-Z0-9-]/g, '');
       failureStage = 'download';
       const result = await exportCanvasImageMobile({
-        canvasOrDataUrl: imageDataUrl,
-        fileName: `potm-awards-${safeMonthKey}.png`,
+        canvasOrDataUrl: canvas,
+        fileName,
         title: `Monthly Awards / POTM - ${formatPotmMonthLabel(selectedMonthKey)}`,
         text: 'وێنەی خەڵاتی باشترین یاریزانی مانگانە',
         action: 'download',
+        fallbackWindow,
+        saveFileHandle,
       });
       if (!result.success) {
+        if (result.error instanceof DOMException && result.error.name === 'AbortError') {
+          throw result.error;
+        }
         throw new Error(String(result.error || 'POTM image download failed.'));
       }
-      setExportStatus('وێنەکە بە سەرکەوتوویی دابەزێنرا.');
+      keepFallbackOpen = result.method === 'window';
+      setExportStatus(keepFallbackOpen
+        ? 'وێنەکە لە پەنجەرەیەکی نوێ کراوەتەوە؛ ڕایگرە بۆ پاشەکەوتکردن.'
+        : 'وێنەکە بە سەرکەوتوویی دابەزێنرا.');
     } catch (error) {
       console.error('Failed to export POTM awards image:', error);
-      setExportStatus(failureStage === 'capture'
+      setExportStatus(error instanceof DOMException && error.name === 'AbortError'
+        ? 'داگرتنی وێنە پاشگەزبووەوە.'
+        : failureStage === 'capture'
         ? 'نەتوانرا وێنەی خەڵاتەکان دروست بکرێت؛ تکایە دووبارە هەوڵ بدەوە.'
         : 'وێنەکە دروست کرا، بەڵام داگرتن سەرکەوتوو نەبوو؛ تکایە دووبارە هەوڵ بدەوە.');
     } finally {
+      if (!keepFallbackOpen && fallbackWindow && !fallbackWindow.closed) {
+        fallbackWindow.close();
+      }
       setIsExporting(false);
     }
   };

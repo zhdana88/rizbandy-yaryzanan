@@ -12,6 +12,15 @@ export interface ExportImageOptions {
   title?: string;
   text?: string;
   action?: 'download' | 'share';
+  fallbackWindow?: Window | null;
+  saveFileHandle?: Promise<ExportFileHandle>;
+}
+
+export interface ExportFileHandle {
+  createWritable: () => Promise<{
+    write: (data: Blob) => Promise<void>;
+    close: () => Promise<void>;
+  }>;
 }
 
 export interface ExportImageResult {
@@ -64,7 +73,7 @@ export function triggerBlobDownload(blob: Blob, fileName: string): boolean {
     document.body.appendChild(link);
     link.click();
 
-    // Cleanup after delay
+    // Keep the object URL alive while mobile browsers hand the download to storage.
     setTimeout(() => {
       try {
         if (link.parentNode) {
@@ -72,13 +81,89 @@ export function triggerBlobDownload(blob: Blob, fileName: string): boolean {
         }
         URL.revokeObjectURL(blobUrl);
       } catch (_) {}
-    }, 1500);
+    }, 60000);
 
     return true;
   } catch (err) {
     console.error('triggerBlobDownload error:', err);
     return false;
   }
+}
+
+function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    const timeout = window.setTimeout(
+      () => reject(new Error('PNG encoding timed out.')),
+      15000,
+    );
+    try {
+      canvas.toBlob((blob) => {
+        window.clearTimeout(timeout);
+        if (blob) {
+          resolve(blob);
+        } else {
+          reject(new Error('The browser could not encode the canvas as PNG.'));
+        }
+      }, 'image/png');
+    } catch (error) {
+      window.clearTimeout(timeout);
+      reject(error);
+    }
+  });
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      const base64 = dataUrl.split(',')[1];
+      if (base64) {
+        resolve(base64);
+      } else {
+        reject(new Error('Could not encode the PNG for native storage.'));
+      }
+    };
+    reader.onerror = () => reject(reader.error || new Error('Could not read the PNG blob.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function openBlobImageFallback(
+  blob: Blob,
+  fileName: string,
+  title: string | undefined,
+  reservedWindow?: Window | null,
+): boolean {
+  const targetWindow = reservedWindow && !reservedWindow.closed
+    ? reservedWindow
+    : window.open('', '_blank');
+  if (!targetWindow) return false;
+
+  const objectUrl = URL.createObjectURL(blob);
+  targetWindow.document.title = title || fileName;
+  targetWindow.document.body.replaceChildren();
+  targetWindow.document.body.style.cssText = 'margin:0;padding:24px;background:#0f172a;color:#fff;font:16px sans-serif;text-align:center';
+
+  const message = targetWindow.document.createElement('p');
+  message.textContent = 'وێنەکە ڕابگرە بۆ پاشەکەوتکردن یان دوگمەی داگرتن بەکاربهێنە.';
+  targetWindow.document.body.appendChild(message);
+
+  const image = targetWindow.document.createElement('img');
+  image.src = objectUrl;
+  image.alt = title || fileName;
+  image.style.cssText = 'display:block;width:100%;height:auto;max-width:900px;margin:0 auto 20px';
+  targetWindow.document.body.appendChild(image);
+
+  const downloadLink = targetWindow.document.createElement('a');
+  downloadLink.href = objectUrl;
+  downloadLink.download = fileName;
+  downloadLink.textContent = 'داگرتنی وێنە (PNG)';
+  downloadLink.style.cssText = 'display:inline-block;padding:12px 20px;border-radius:12px;background:#fcd34d;color:#0f172a;font-weight:700;text-decoration:none';
+  targetWindow.document.body.appendChild(downloadLink);
+
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 300000);
+  return true;
 }
 
 /**
@@ -90,30 +175,16 @@ export async function exportCanvasImageMobile(
   const { canvasOrDataUrl, fileName, title, text, action = 'download' } = options;
 
   try {
-    let dataUrl: string;
-    let blob: Blob;
-
-    if (typeof canvasOrDataUrl === 'string') {
-      dataUrl = canvasOrDataUrl;
-      blob = dataURLToBlob(dataUrl);
-    } else {
-      dataUrl = canvasOrDataUrl.toDataURL('image/png', 1.0);
-      const b = await new Promise<Blob | null>((resolve) => {
-        if (canvasOrDataUrl.toBlob) {
-          canvasOrDataUrl.toBlob(resolve, 'image/png', 1.0);
-        } else {
-          resolve(dataURLToBlob(dataUrl));
-        }
-      });
-      blob = b || dataURLToBlob(dataUrl);
-    }
+    const blob = typeof canvasOrDataUrl === 'string'
+      ? dataURLToBlob(canvasOrDataUrl)
+      : await canvasToPngBlob(canvasOrDataUrl);
 
     // 1. Check Capacitor Native runtime (if running in Capacitor Android/iOS App)
     const cap = (window as any).Capacitor;
     if (cap?.isNativePlatform && cap.isNativePlatform()) {
       try {
         if (cap.Plugins?.Filesystem) {
-          const base64Data = dataUrl.split(',')[1] || dataUrl;
+          const base64Data = await blobToBase64(blob);
           const writeRes = await cap.Plugins.Filesystem.writeFile({
             path: fileName,
             data: base64Data,
@@ -133,6 +204,21 @@ export async function exportCanvasImageMobile(
         }
       } catch (capErr) {
         console.warn('Capacitor native export failed, falling back to Blob/Share', capErr);
+      }
+    }
+
+    if (options.saveFileHandle) {
+      try {
+        const fileHandle = await options.saveFileHandle;
+        const writable = await fileHandle.createWritable();
+        await writable.write(blob);
+        await writable.close();
+        return { success: true, method: 'download' };
+      } catch (saveError: any) {
+        if (saveError?.name === 'AbortError') {
+          return { success: false, method: 'download', error: saveError };
+        }
+        console.warn('File picker save failed; falling back to browser download.', saveError);
       }
     }
 
@@ -158,41 +244,27 @@ export async function exportCanvasImageMobile(
     }
 
     // 3. Primary High-Reliability Blob URL Download
-    const downloadOk = triggerBlobDownload(blob, fileName);
-    if (downloadOk) {
+    const supportsDownload = 'download' in document.createElement('a');
+    const isInAppBrowser = /FBAN|FBAV|Messenger|Instagram|Line\//i.test(navigator.userAgent);
+    const shouldOpenFallback = Boolean(options.fallbackWindow) || !supportsDownload || isInAppBrowser;
+
+    if (shouldOpenFallback) {
+      if (!openBlobImageFallback(blob, fileName, title, options.fallbackWindow)) {
+        return { success: false, method: 'window', error: 'The browser blocked the image preview window.' };
+      }
+      return { success: true, method: 'window' };
+    }
+
+    if (triggerBlobDownload(blob, fileName)) {
       return { success: true, method: 'download' };
     }
 
-    // 4. Fallback for restricted WebViews / iframes: direct dataURL link
-    const fallbackLink = document.createElement('a');
-    fallbackLink.href = dataUrl;
-    fallbackLink.download = fileName;
-    fallbackLink.target = '_blank';
-    fallbackLink.rel = 'noopener noreferrer';
-    document.body.appendChild(fallbackLink);
-    fallbackLink.click();
-    setTimeout(() => {
-      if (fallbackLink.parentNode) {
-        document.body.removeChild(fallbackLink);
-      }
-    }, 1000);
-
-    return { success: true, method: 'download' };
+    if (openBlobImageFallback(blob, fileName, title, options.fallbackWindow)) {
+      return { success: true, method: 'window' };
+    }
+    return { success: false, method: 'download', error: 'The browser blocked both the download and image preview.' };
   } catch (err: any) {
     console.error('Error during image export:', err);
-
-    // 5. Ultimate fallback: open in new window/tab for user to long-press and save
-    if (typeof canvasOrDataUrl === 'string') {
-      try {
-        const w = window.open();
-        if (w) {
-          w.document.write(
-            `<html><head><title>${fileName}</title></head><body style="margin:0;display:flex;justify-content:center;background:#0f172a;"><img src="${canvasOrDataUrl}" style="max-width:100%;height:auto;" /></body></html>`
-          );
-          return { success: true, method: 'window' };
-        }
-      } catch (_) {}
-    }
 
     return { success: false, method: 'download', error: err?.message || err || 'Download error' };
   }
