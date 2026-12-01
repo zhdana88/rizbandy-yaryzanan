@@ -33,6 +33,7 @@ interface ExportLeaderboardImageModalProps {
   players: ComputedPlayerStats[];
   config: RankingConfig;
   themeConfig: ThemeConfig;
+  periodLabel: string;
 }
 
 export const ExportLeaderboardImageModal: React.FC<ExportLeaderboardImageModalProps> = ({
@@ -41,6 +42,7 @@ export const ExportLeaderboardImageModal: React.FC<ExportLeaderboardImageModalPr
   players,
   config,
   themeConfig,
+  periodLabel,
 }) => {
   const [generatedImageUrl, setGeneratedImageUrl] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
@@ -60,7 +62,7 @@ export const ExportLeaderboardImageModal: React.FC<ExportLeaderboardImageModalPr
 
     (async () => {
       try {
-        const canvas = await drawLeaderboardToCanvas(players, config, themeConfig, customBgColor);
+        const canvas = await drawLeaderboardToCanvas(players, config, themeConfig, customBgColor, periodLabel);
         if (!isMounted) return;
         const dataUrl = canvas.toDataURL('image/png', 1.0);
         setGeneratedImageUrl(dataUrl);
@@ -75,7 +77,7 @@ export const ExportLeaderboardImageModal: React.FC<ExportLeaderboardImageModalPr
     return () => {
       isMounted = false;
     };
-  }, [isOpen, players, config, themeConfig, customBgColor]);
+  }, [isOpen, players, config, themeConfig, customBgColor, periodLabel]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {

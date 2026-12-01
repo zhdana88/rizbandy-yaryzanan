@@ -4,11 +4,14 @@ import {
   ThemeConfig, 
   MatchRecord, 
   WeeklyFinanceSession, 
-  LineupMatchState 
+  LineupMatchState,
+  MonthlyPotmAward,
 } from '../types';
 import { INITIAL_PLAYERS } from '../data/initialPlayers';
 import { DEFAULT_CONFIG } from './rankingCalculator';
 import { ensurePlayerAvatars } from './avatarHelper';
+import { sanitizeMatchHistory } from './motm';
+import { sanitizeMonthlyPotmAwards } from './monthlyAwards';
 
 // Master unified storage key as requested
 export const GLOBAL_APP_STATE_KEY = 'FOOTBALL_APP_STATE_V1';
@@ -41,6 +44,7 @@ export interface FullAppState {
   matchHistory: MatchRecord[];
   financeSessions: WeeklyFinanceSession[];
   lineup: LineupMatchState | null;
+  potmAwards: MonthlyPotmAward[];
 }
 
 function hasValidLineupStructure(value: unknown): value is LineupMatchState {
@@ -191,9 +195,10 @@ export function loadFullAppState(): FullAppState {
       players: ensurePlayerAvatars(master.players),
       config: master.config ? { ...DEFAULT_CONFIG, ...master.config } : DEFAULT_CONFIG,
       themeConfig: master.themeConfig ? { ...DEFAULT_THEME, ...master.themeConfig } : DEFAULT_THEME,
-      matchHistory: Array.isArray(master.matchHistory) ? master.matchHistory : [],
+      matchHistory: Array.isArray(master.matchHistory) ? sanitizeMatchHistory(master.matchHistory) : [],
       financeSessions: Array.isArray(master.financeSessions) ? master.financeSessions : [],
       lineup: normalizeLineupMatchState(master.lineup),
+      potmAwards: sanitizeMonthlyPotmAwards(master.potmAwards),
     };
   }
 
@@ -219,7 +224,7 @@ export function loadFullAppState(): FullAppState {
     ? { ...DEFAULT_THEME, ...modularTheme }
     : DEFAULT_THEME;
 
-  const resolvedHistory = Array.isArray(modularHistory) ? modularHistory : [];
+  const resolvedHistory = Array.isArray(modularHistory) ? sanitizeMatchHistory(modularHistory) : [];
   const resolvedFinance = Array.isArray(modularFinance) ? modularFinance : [];
   const resolvedLineup = normalizeLineupMatchState(modularLineup);
 
@@ -232,6 +237,7 @@ export function loadFullAppState(): FullAppState {
     matchHistory: resolvedHistory,
     financeSessions: resolvedFinance,
     lineup: resolvedLineup,
+    potmAwards: [],
   };
 
   // If this was first time or had modular data, write to master key for fast next boot
@@ -245,9 +251,12 @@ export function loadFullAppState(): FullAppState {
  */
 export function saveFullAppState(partialState: Partial<FullAppState>): void {
   const current = loadFullAppState();
+  const safePartialState = partialState.matchHistory === undefined
+    ? partialState
+    : { ...partialState, matchHistory: sanitizeMatchHistory(partialState.matchHistory) };
   const nextState: FullAppState = {
     ...current,
-    ...partialState,
+    ...safePartialState,
     lastSavedAt: new Date().toISOString(),
   };
 
@@ -255,28 +264,28 @@ export function saveFullAppState(partialState: Partial<FullAppState>): void {
   safeSetJSON(GLOBAL_APP_STATE_KEY, nextState);
 
   // 2. Write modular keys
-  if (partialState.players !== undefined) {
+  if (safePartialState.players !== undefined) {
     safeSetJSON(PLAYERS_STORAGE_KEY, nextState.players);
   }
-  if (partialState.config !== undefined) {
+  if (safePartialState.config !== undefined) {
     safeSetJSON(CONFIG_STORAGE_KEY, nextState.config);
   }
-  if (partialState.themeConfig !== undefined) {
+  if (safePartialState.themeConfig !== undefined) {
     safeSetJSON(THEME_STORAGE_KEY, nextState.themeConfig);
   }
-  if (partialState.matchHistory !== undefined) {
+  if (safePartialState.matchHistory !== undefined) {
     safeSetJSON(HISTORY_STORAGE_KEY, nextState.matchHistory);
   }
-  if (partialState.financeSessions !== undefined) {
+  if (safePartialState.financeSessions !== undefined) {
     safeSetJSON(FINANCE_STORAGE_KEY, nextState.financeSessions);
   }
-  if (partialState.lineup !== undefined) {
+  if (safePartialState.lineup !== undefined) {
     safeSetJSON(LINEUP_STORAGE_KEY, nextState.lineup);
   }
 
   // Dispatch event for UI reactivity
   try {
-    if (partialState.lineup !== undefined) {
+    if (safePartialState.lineup !== undefined) {
       window.dispatchEvent(new CustomEvent(LINEUP_STORAGE_EVENT, { detail: nextState.lineup }));
     }
     window.dispatchEvent(new CustomEvent('app_state_saved', { detail: nextState }));
@@ -314,8 +323,9 @@ export function saveThemeToStorage(themeConfig: ThemeConfig): void {
  * Directly save match history and trigger master sync
  */
 export function saveMatchesToStorage(matchHistory: MatchRecord[]): void {
-  safeSetJSON(HISTORY_STORAGE_KEY, matchHistory);
-  saveFullAppState({ matchHistory });
+  const safeMatchHistory = sanitizeMatchHistory(matchHistory);
+  safeSetJSON(HISTORY_STORAGE_KEY, safeMatchHistory);
+  saveFullAppState({ matchHistory: safeMatchHistory });
 }
 
 /**
@@ -359,6 +369,7 @@ export function clearAllStoredData(): FullAppState {
     matchHistory: [],
     financeSessions: [],
     lineup: null,
+    potmAwards: [],
   };
 
   safeSetJSON(GLOBAL_APP_STATE_KEY, freshState);

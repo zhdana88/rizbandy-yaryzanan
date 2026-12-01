@@ -1,4 +1,4 @@
-import { Player, ComputedPlayerStats, RankingConfig } from '../types';
+import { Player, ComputedPlayerStats, MatchRecord, RankingConfig } from '../types';
 
 export const DEFAULT_CONFIG: RankingConfig = {
   system: 'fair_wpi',
@@ -8,6 +8,77 @@ export const DEFAULT_CONFIG: RankingConfig = {
   drawPoints: 1,
   lossPoints: 0,
   minMatchesForRanking: 0,
+};
+
+export const getMatchMonthKey = (date: string): string | null => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsedDate = new Date(year, month - 1, day);
+  if (
+    parsedDate.getFullYear() !== year ||
+    parsedDate.getMonth() !== month - 1 ||
+    parsedDate.getDate() !== day
+  ) return null;
+
+  return `${match[1]}-${match[2]}`;
+};
+
+export const getAvailableMatchMonths = (matches: MatchRecord[]): string[] =>
+  [...new Set(matches.map((match) => getMatchMonthKey(match.date)).filter((month): month is string => month !== null))]
+    .sort((a, b) => b.localeCompare(a));
+
+export const buildPlayersForMonth = (
+  players: Player[],
+  matches: MatchRecord[],
+  monthKey: string,
+): Player[] => {
+  const resultsByPlayer = new Map<string, { wins: number; draws: number; losses: number; form: ('W' | 'D' | 'L')[] }>();
+  players.forEach((player) => {
+    resultsByPlayer.set(player.id, { wins: 0, draws: 0, losses: 0, form: [] });
+  });
+
+  const monthMatches = matches
+    .filter((match) => getMatchMonthKey(match.date) === monthKey)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+
+  monthMatches.forEach((match) => {
+    const resultA: 'W' | 'D' | 'L' = match.scoreA > match.scoreB
+      ? 'W'
+      : match.scoreA === match.scoreB ? 'D' : 'L';
+    const resultB: 'W' | 'D' | 'L' = match.scoreB > match.scoreA
+      ? 'W'
+      : match.scoreA === match.scoreB ? 'D' : 'L';
+    const teamAIds = new Set(match.teamAPlayerIds || []);
+    const teamBIds = new Set((match.teamBPlayerIds || []).filter((playerId) => !teamAIds.has(playerId)));
+
+    const recordResult = (playerId: string, result: 'W' | 'D' | 'L') => {
+      const stats = resultsByPlayer.get(playerId);
+      if (!stats) return;
+      if (result === 'W') stats.wins += 1;
+      else if (result === 'D') stats.draws += 1;
+      else stats.losses += 1;
+      stats.form.push(result);
+    };
+
+    teamAIds.forEach((playerId) => recordResult(playerId, resultA));
+    teamBIds.forEach((playerId) => recordResult(playerId, resultB));
+  });
+
+  return players.map((player) => {
+    const stats = resultsByPlayer.get(player.id)!;
+    return {
+      ...player,
+      wins: stats.wins,
+      draws: stats.draws,
+      losses: stats.losses,
+      form: stats.form.slice(-5),
+      customRank: undefined,
+    };
+  });
 };
 
 export function calculatePlayerStats(

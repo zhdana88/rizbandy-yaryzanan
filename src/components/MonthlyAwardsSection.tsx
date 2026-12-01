@@ -1,0 +1,242 @@
+import React, {useMemo, useRef, useState} from 'react';
+import {CalendarDays, Crown, Download, Trophy} from 'lucide-react';
+import {exportCanvasImageMobile} from '../utils/mobileExportHelper';
+import type {MatchRecord, MonthlyPotmAward, Player, RankingConfig} from '../types';
+import {formatPotmMonthLabel, getMonthlyPotmStandings} from '../utils/monthlyAwards';
+import {PlayerAvatar} from './PlayerAvatar';
+
+interface MonthlyAwardsSectionProps {
+  players: Player[];
+  matches: MatchRecord[];
+  config: RankingConfig;
+  awards: MonthlyPotmAward[];
+  monthOptions: string[];
+  selectedMonthKey: string;
+  currentMonthKey: string;
+  isAdmin: boolean;
+  onMonthChange: (monthKey: string) => void;
+  onCrownMonthlyChampion: (monthKey: string, playerId: string) => void;
+}
+
+function formatScore(value: number): string {
+  return Number.isInteger(value) ? String(value) : value.toFixed(2);
+}
+
+export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
+  players,
+  matches,
+  config,
+  awards,
+  monthOptions,
+  selectedMonthKey,
+  currentMonthKey,
+  isAdmin,
+  onMonthChange,
+  onCrownMonthlyChampion,
+}) => {
+  const standings = useMemo(
+    () => getMonthlyPotmStandings(players, matches, selectedMonthKey, config),
+    [players, matches, selectedMonthKey, config],
+  );
+  const award = awards.find((entry) => entry.monthKey === selectedMonthKey);
+  const leader = standings[0];
+  const crownedStanding = award
+    ? standings.find((entry) => entry.player.id === award.playerId)
+    : undefined;
+  const champion = award ? crownedStanding : leader;
+  const awardPlayer = award ? players.find((player) => player.id === award.playerId) : undefined;
+  const championPlayer = champion?.player ?? awardPlayer;
+  const isOfficial = Boolean(award) || selectedMonthKey < currentMonthKey;
+  const playerName = championPlayer?.name ?? award?.playerId;
+  const exportTargetRef = useRef<HTMLElement | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportStatus, setExportStatus] = useState('');
+
+  const handleExportImage = async () => {
+    if (!isAdmin) return;
+    const exportTarget = exportTargetRef.current;
+    if (!exportTarget) {
+      setExportStatus('نەتوانرا بەشی خەڵاتی مانگانە بخوێندرێتەوە.');
+      return;
+    }
+
+    setIsExporting(true);
+    setExportStatus('');
+    try {
+      const html2canvas = (await import('html2canvas')).default;
+      const canvas = await html2canvas(exportTarget, {
+        backgroundColor: null,
+        ignoreElements: (element) => element.getAttribute('data-html2canvas-ignore') === 'true',
+        scale: 3,
+        useCORS: true,
+      });
+      const safeMonthKey = selectedMonthKey.replace(/[^a-zA-Z0-9-]/g, '');
+      const result = await exportCanvasImageMobile({
+        canvasOrDataUrl: canvas,
+        fileName: `potm-awards-${safeMonthKey}.png`,
+        title: `Monthly Awards / POTM - ${formatPotmMonthLabel(selectedMonthKey)}`,
+        text: 'وێنەی خەڵاتی باشترین یاریزانی مانگانە',
+        action: 'download',
+      });
+      if (!result.success) {
+        throw new Error('POTM image download failed.');
+      }
+      setExportStatus('وێنەکە بە سەرکەوتوویی دابەزێنرا.');
+    } catch (error) {
+      console.error('Failed to export POTM awards image:', error);
+      setExportStatus('هەڵەیەک لە دروستکردنی یان دابەزاندنی وێنەکە ڕوویدا.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  return (
+    <section
+      ref={exportTargetRef}
+      dir="rtl"
+      aria-label="Player of the Month awards"
+      className="relative my-5 overflow-hidden rounded-3xl border border-amber-300/50 bg-[radial-gradient(ellipse_at_top,rgba(251,191,36,0.16),transparent_58%),linear-gradient(135deg,#0f172a,#020617_72%)] p-4 shadow-[0_12px_36px_rgba(15,23,42,0.18)] sm:p-5"
+    >
+      <div className="pointer-events-none absolute -right-4 -top-8 text-8xl text-amber-300/[0.07]">♛</div>
+      <div className="relative">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-amber-300">
+              <Trophy className="h-5 w-5 shrink-0" />
+              <h2 className="text-sm font-black sm:text-base">Monthly Awards / POTM</h2>
+            </div>
+            <p className="mt-1 text-xs font-bold text-slate-300">باشترین یاریزانی مانگانە</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex min-w-0 items-center gap-2 text-xs font-bold text-slate-300">
+              <CalendarDays className="h-4 w-4 shrink-0 text-amber-300" />
+              <span className="sr-only">مانگی خەڵاتی POTM</span>
+              <select
+                aria-label="مانگی خەڵاتی POTM"
+                value={selectedMonthKey}
+                onChange={(event) => onMonthChange(event.target.value)}
+                className="min-h-10 max-w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-xs text-white"
+              >
+                {monthOptions.map((monthKey) => (
+                  <option key={monthKey} value={monthKey}>{formatPotmMonthLabel(monthKey)}</option>
+                ))}
+              </select>
+            </label>
+            {isAdmin && (
+              <button
+                type="button"
+                data-html2canvas-ignore="true"
+                onClick={handleExportImage}
+                disabled={isExporting}
+                className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-amber-300/50 bg-amber-300 px-3 py-2 text-xs font-black text-slate-950 shadow-lg shadow-amber-500/10 transition hover:bg-amber-200 disabled:cursor-wait disabled:opacity-70"
+              >
+                <Download className="h-4 w-4" />
+                <span>{isExporting ? 'ئامادەکردنی وێنە...' : 'داگرتنی وێنە (PNG)'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+        {isAdmin && exportStatus && (
+          <p
+            data-html2canvas-ignore="true"
+            className="mt-2 text-xs font-bold text-amber-200"
+            role="status"
+          >
+            {exportStatus}
+          </p>
+        )}
+
+        {playerName && (champion || award) ? (
+          <div className={`mt-4 rounded-2xl border p-3 sm:p-4 ${
+            isOfficial
+              ? 'border-amber-300/50 bg-gradient-to-r from-amber-400/15 via-slate-950/90 to-slate-950 shadow-[0_0_26px_rgba(251,191,36,0.1)]'
+              : 'border-emerald-400/30 bg-slate-950/70'
+          }`}>
+            <div className="flex flex-wrap items-center gap-3">
+              {championPlayer && (
+                <div className="relative shrink-0 rounded-2xl bg-gradient-to-br from-amber-200 via-amber-500 to-yellow-800 p-0.5 shadow-[0_0_20px_rgba(251,191,36,0.2)]">
+                  <PlayerAvatar
+                    name={championPlayer.name}
+                    src={championPlayer.avatar}
+                    size={64}
+                    fallbackText={championPlayer.name.slice(0, 1)}
+                    className="h-16 w-16 rounded-[14px] bg-slate-900 text-lg font-black text-amber-200"
+                  />
+                  <span className="absolute -bottom-2 -left-2 flex h-7 w-7 items-center justify-center rounded-full border border-amber-300 bg-slate-950 text-amber-300 shadow-lg">
+                    <Crown className="h-4 w-4" />
+                  </span>
+                </div>
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/40 bg-amber-300/10 px-2 py-1 text-[10px] font-black text-amber-200">
+                    <Trophy className="h-3 w-3" />
+                    {isOfficial ? 'POTM CHAMPION' : 'MONTHLY LEADER'}
+                  </span>
+                  <span className="text-[10px] font-bold text-slate-400">{formatPotmMonthLabel(selectedMonthKey)}</span>
+                </div>
+                <h3 className="mt-1 break-words text-base font-black text-white sm:text-lg">{playerName}</h3>
+                {champion && (
+                  <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                    <span className="rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-[10px] text-slate-200">
+                      یاری: <b className="text-white">{champion.player.totalMatches}</b>
+                    </span>
+                    <span className="rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-[10px] text-slate-200">
+                      WPIی مانگ: <b className="text-white">{formatScore(champion.performancePoints)}</b>
+                    </span>
+                    <span className="rounded-lg border border-emerald-300/20 bg-emerald-300/10 px-2 py-1.5 text-[10px] text-emerald-100">
+                      کۆی خاڵ: <b>{formatScore(champion.totalMonthlyScore)}</b>
+                    </span>
+                  </div>
+                )}
+                {award && (
+                  <p className="mt-2 text-[10px] text-slate-400">
+                    {award.source === 'admin' ? 'بەڕێوەبەر تاجی کردووە' : 'بە شێوەی ئۆتۆماتیکی تاجی کراوە'}
+                  </p>
+                )}
+              </div>
+              {isAdmin && !award && !isOfficial && champion && (
+                <button
+                  type="button"
+                  onClick={() => onCrownMonthlyChampion(selectedMonthKey, champion.player.id)}
+                  className="min-h-11 w-full rounded-xl border border-amber-300/50 bg-amber-300 px-3 py-2 text-xs font-black text-slate-950 shadow-lg shadow-amber-500/10 transition hover:bg-amber-200 sm:w-auto"
+                >
+                  تاجدانانی باشترین یاریزانی مانگ / Crown Monthly Champion
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <p className="mt-4 rounded-xl border border-slate-700 bg-slate-950/70 p-3 text-xs text-slate-300">
+            بۆ ئەم مانگە یارییەکی تۆمارکراو نییە؛ کاتێک یاری زیاد بکرێت خەڵاتی مانگانە لێرە دەردەکەوێت.
+          </p>
+        )}
+
+        {standings.length > 0 && (
+          <div className="mt-3 overflow-hidden rounded-xl border border-slate-700/80">
+            <div className="grid grid-cols-[minmax(0,1.4fr)_0.7fr_0.8fr] gap-2 bg-slate-900/90 px-3 py-2 text-[9px] font-black text-slate-400 sm:text-[10px]">
+              <span>ڕیزبەندی</span>
+              <span className="text-center">یاری</span>
+              <span className="text-center">خاڵی کۆ</span>
+            </div>
+            {standings.slice(0, 5).map((standing, index) => (
+              <div
+                key={standing.player.id}
+                className={`grid grid-cols-[minmax(0,1.4fr)_0.7fr_0.8fr] items-center gap-2 border-t border-slate-800 px-3 py-2 text-[10px] ${
+                  index === 0 ? 'bg-amber-300/[0.08] text-white' : 'bg-slate-950/60 text-slate-300'
+                }`}
+              >
+                <span className="min-w-0 truncate font-bold">
+                  {index === 0 && <Crown className="mr-1 inline h-3 w-3 text-amber-300" />}
+                  {standing.player.name}
+                </span>
+                <span className="text-center">{standing.player.totalMatches}</span>
+                <span className="text-center font-black">{formatScore(standing.totalMonthlyScore)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+};

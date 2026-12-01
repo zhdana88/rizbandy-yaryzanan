@@ -1649,6 +1649,84 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
         </section>
       )}
 
+      {/* Team B substitutes bench aligned with the top half */}
+      {matchState.subCount > 0 && (
+        <div className="w-full">
+          <div className="rounded-3xl border-2 border-slate-200 bg-white p-4 shadow-xs sm:p-5">
+            <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-2">
+              <div className="flex items-center gap-2">
+                <span className={`h-3.5 w-3.5 rounded-full ${kitB.bg} ${kitB.border} border`} />
+                <h4 className="text-xs font-black text-slate-900 sm:text-sm">
+                  یەدەگەکانی {matchState.teamB.name} ({matchState.subCount} یاریزان)
+                </h4>
+              </div>
+              <span className="text-[10px] font-bold text-slate-500">
+                {isAdmin ? 'کلیک بکە بۆ دیاریکردن یان گۆڕینەوە' : 'تەنها بۆ بینین'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              {matchState.teamB.substituteIds.map((id, idx) => {
+                const player = id ? playerMap.get(id) || null : null;
+                const isSwapTarget = swapSource?.team === 'B' && swapSource?.type === 'sub' && swapSource?.index === idx;
+
+                return (
+                  <div
+                    key={`b-sub-${idx}`}
+                    onClick={isAdmin ? () => handleSlotClick('B', 'sub', idx) : undefined}
+                    className={`flex items-center gap-2 rounded-2xl border-2 p-2 ${isAdmin ? 'cursor-pointer' : 'cursor-default'} transition ${
+                      isSwapTarget
+                        ? 'border-blue-500 bg-blue-100 shadow-md animate-pulse'
+                        : player
+                        ? 'bg-blue-50/60 hover:bg-blue-100/60 border-blue-300'
+                        : 'border-dashed border-slate-300 bg-slate-50/50 hover:bg-blue-50 hover:border-blue-400'
+                    }`}
+                  >
+                    <div className="relative flex shrink-0 items-center">
+                      <div className={`flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-white text-xs font-black ring-2 ring-blue-500 ${
+                        player ? `${kitB.bg} text-white` : 'bg-slate-200 text-slate-500'
+                      }`}>
+                        {player ? (
+                          player.avatar ? (
+                            <img src={player.avatar} alt={player.name} className="h-full w-full object-cover" referrerPolicy="no-referrer" />
+                          ) : (
+                            player.name.slice(0, 2)
+                          )
+                        ) : isAdmin ? (
+                          <Plus className="h-4 w-4" />
+                        ) : (
+                          <span className="text-sm">—</span>
+                        )}
+                      </div>
+                      {player && (
+                        <div className="-mr-2 z-10">
+                          <FootballJersey
+                            hex={kitB.hex}
+                            darkHex={kitB.darkHex}
+                            textColor={kitB.text}
+                            squadNumber={idx + 7}
+                            className="w-6 h-5"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-xs font-black text-blue-900">
+                        {player ? player.name : `یەدەگ ${idx + 1}`}
+                      </div>
+                      <div className="text-[10px] font-bold text-blue-700">
+                        {player ? `WPI: ${player.fairScore}` : 'شوێنی بەتاڵ'}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 5. THE INTERACTIVE TACTICAL FOOTBALL PITCH */}
       <div className="relative bg-slate-900 rounded-3xl p-3 sm:p-5 shadow-xl border-4 border-slate-800 overflow-hidden">
         
@@ -1886,9 +1964,9 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
 
       </div>
 
-      {/* 5. Substitutes Bench Area (یاریزانانی یەدەگ) */}
+      {/* Team A substitutes bench aligned with the bottom half */}
       {matchState.subCount > 0 && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="w-full">
           
           {/* Team A Substitutes Bench */}
           <div className="bg-white rounded-3xl border-2 border-slate-200 p-4 sm:p-5 shadow-xs">
@@ -1955,80 +2033,6 @@ export const LineupBuilder: React.FC<LineupBuilderProps> = ({
                         {player ? player.name : `یەدەگ ${idx + 1}`}
                       </div>
                       <div className="text-[10px] text-amber-700 font-bold">
-                        {player ? `WPI: ${player.fairScore}` : 'شوێنی بەتاڵ'}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Team B Substitutes Bench */}
-          <div className="bg-white rounded-3xl border-2 border-slate-200 p-4 sm:p-5 shadow-xs">
-            <div className="flex items-center justify-between mb-3 pb-2 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <span className={`w-3.5 h-3.5 rounded-full ${kitB.bg} border ${kitB.border}`} />
-                <h4 className="font-black text-slate-900 text-xs sm:text-sm">
-                  یەدەگەکانی {matchState.teamB.name} ({matchState.subCount} یاریزان)
-                </h4>
-              </div>
-              <span className="text-[10px] text-slate-500 font-bold">
-                {isAdmin ? 'کلیک بکە بۆ دیاریکردن یان گۆڕینەوە' : 'تەنها بۆ بینین'}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5">
-              {matchState.teamB.substituteIds.map((id, idx) => {
-                const player = id ? playerMap.get(id) || null : null;
-                const isSwapTarget = swapSource?.team === 'B' && swapSource?.type === 'sub' && swapSource?.index === idx;
-
-                return (
-                  <div
-                    key={`b-sub-${idx}`}
-                    onClick={isAdmin ? () => handleSlotClick('B', 'sub', idx) : undefined}
-                    className={`flex items-center gap-2 p-2 rounded-2xl border-2 ${isAdmin ? 'cursor-pointer' : 'cursor-default'} transition ${
-                      isSwapTarget
-                        ? 'border-blue-500 bg-blue-100 shadow-md animate-pulse'
-                        : player
-                        ? 'bg-blue-50/60 hover:bg-blue-100/60 border-blue-300'
-                        : 'border-dashed border-slate-300 bg-slate-50/50 hover:bg-blue-50 hover:border-blue-400'
-                    }`}
-                  >
-                    <div className="relative shrink-0 flex items-center">
-                      <div className={`w-9 h-9 rounded-full flex items-center justify-center font-black text-xs overflow-hidden ring-2 ring-blue-500 border border-white ${
-                        player ? `${kitB.bg} text-white` : 'bg-slate-200 text-slate-500'
-                      }`}>
-                        {player ? (
-                          player.avatar ? (
-                            <img src={player.avatar} alt={player.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                          ) : (
-                            player.name.slice(0, 2)
-                          )
-                        ) : isAdmin ? (
-                          <Plus className="w-4 h-4" />
-                        ) : (
-                          <span className="text-sm">—</span>
-                        )}
-                      </div>
-                      {player && (
-                        <div className="-mr-2 z-10">
-                          <FootballJersey
-                            hex={kitB.hex}
-                            darkHex={kitB.darkHex}
-                            textColor={kitB.text}
-                            squadNumber={idx + 7}
-                            className="w-6 h-5"
-                          />
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex-1 min-w-0">
-                      <div className="text-xs font-black text-blue-900 truncate">
-                        {player ? player.name : `یەدەگ ${idx + 1}`}
-                      </div>
-                      <div className="text-[10px] text-blue-700 font-bold">
                         {player ? `WPI: ${player.fairScore}` : 'شوێنی بەتاڵ'}
                       </div>
                     </div>

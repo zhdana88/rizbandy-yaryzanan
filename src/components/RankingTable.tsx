@@ -25,6 +25,7 @@ interface RankingTableProps {
   totalPlayerCount: number;
   config: RankingConfig;
   isAdmin: boolean;
+  allowManualOrdering: boolean;
   onSelectPlayer: (player: ComputedPlayerStats) => void;
   onEditPlayer: (player: ComputedPlayerStats) => void;
   onDeletePlayer: (id: string, name: string) => void;
@@ -37,6 +38,7 @@ const RankingTableComponent: React.FC<RankingTableProps> = ({
   totalPlayerCount,
   config,
   isAdmin,
+  allowManualOrdering,
   onSelectPlayer,
   onEditPlayer,
   onDeletePlayer,
@@ -74,7 +76,7 @@ const RankingTableComponent: React.FC<RankingTableProps> = ({
     if (player.totalMatches === 0) {
       return (
         <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200">
-          چاوەڕێی یەکەم یاری
+          بێ یاری لەم ماوەیەدا
         </span>
       );
     }
@@ -222,7 +224,7 @@ const RankingTableComponent: React.FC<RankingTableProps> = ({
                   {idx === firstUnrankedIndex && (
                     <tr className="bg-slate-100 border-y border-slate-300">
                       <td colSpan={isAdmin ? 13 : 12} className="px-4 py-2 text-xs font-bold text-slate-600">
-                        Unranked — چاوەڕێی یەکەم یاری
+                        Unranked — بێ یاری لەم ماوەیەدا
                       </td>
                     </tr>
                   )}
@@ -300,8 +302,17 @@ const RankingTableComponent: React.FC<RankingTableProps> = ({
                       <div className="min-w-0 flex-1">
                         <div className="font-bold text-slate-900 group-hover:text-emerald-700 flex items-center gap-1.5 flex-wrap">
                           <span className="text-sm font-black">{player.name}</span>
-                          
                           {/* Award Badges next to name */}
+                          {player.isSeasonLeader && (
+                            <span className="px-1.5 py-0.2 rounded text-[10px] bg-emerald-100 text-emerald-900 border border-emerald-300 font-extrabold">
+                              🏅 باشترین یاریزانی وەرز
+                            </span>
+                          )}
+                          {player.isMonthlyLeader && (
+                            <span className="px-1.5 py-0.2 rounded text-[10px] bg-sky-100 text-sky-900 border border-sky-300 font-extrabold">
+                              📅 باشترین یاریزانی مانگ
+                            </span>
+                          )}
                           {isMvp && (
                             <span className="px-1.5 py-0.2 rounded text-[10px] bg-amber-100 text-amber-900 border border-amber-300 font-extrabold flex items-center gap-0.5">
                               🏆 باڵۆن دۆر
@@ -346,17 +357,17 @@ const RankingTableComponent: React.FC<RankingTableProps> = ({
 
                   {/* Wins */}
                   <td className="py-3 px-2 text-center font-bold text-emerald-700 bg-emerald-50/20">
-                    {player.wins}
+                    {isUnranked ? '—' : player.wins}
                   </td>
 
                   {/* Draws */}
                   <td className="py-3 px-2 text-center font-semibold text-slate-600">
-                    {player.draws}
+                    {isUnranked ? '—' : player.draws}
                   </td>
 
                   {/* Losses */}
                   <td className="py-3 px-2 text-center font-semibold text-rose-600">
-                    {player.losses}
+                    {isUnranked ? '—' : player.losses}
                   </td>
 
                   {/* Total Matches with bonus badge */}
@@ -387,21 +398,21 @@ const RankingTableComponent: React.FC<RankingTableProps> = ({
                   {/* Raw Win Rate % */}
                   <td className="py-3 px-3 text-center">
                     <span className="font-semibold text-slate-700 font-display">
-                      {player.winRate}%
+                      {isUnranked ? '—' : `${player.winRate}%`}
                     </span>
                   </td>
 
                   {/* Raw WPI */}
                   <td className="py-3 px-3 text-center bg-emerald-50/60 border-x border-emerald-200">
                     <span className="font-black text-emerald-800 font-display text-sm">
-                      {player.wpi}
+                      {isUnranked ? '—' : player.wpi}
                     </span>
                   </td>
 
                   {/* Attendance-adjusted WPI */}
                   <td className="py-3 px-3 text-center bg-teal-50/60 border-x border-teal-200">
                     <span className="font-black text-teal-800 font-display text-sm">
-                      {player.adjustedWpi}
+                      {isUnranked ? '—' : player.adjustedWpi}
                     </span>
                   </td>
 
@@ -441,18 +452,18 @@ const RankingTableComponent: React.FC<RankingTableProps> = ({
                         {/* Manual leaderboard ordering */}
                         <button
                           onClick={() => onMovePlayer(player.id, 'up')}
-                          disabled={player.rank === 0 || player.rank === 1}
+                          disabled={!allowManualOrdering || player.rank === 0 || player.rank === 1}
                           className="p-1 rounded text-slate-600 hover:text-emerald-800 hover:bg-emerald-100 disabled:opacity-30 disabled:cursor-not-allowed transition"
-                          title="بەرزکردنەوەی پلەی یاریزان"
+                          title={allowManualOrdering ? 'بەرزکردنەوەی پلەی یاریزان' : 'تەنها لە کۆی وەرزدا ڕیزکردنی دەستی بەردەستە'}
                           aria-label={`Move ${player.name} up in the leaderboard`}
                         >
                           <ArrowUp className="w-4 h-4" />
                         </button>
                         <button
                           onClick={() => onMovePlayer(player.id, 'down')}
-                          disabled={player.rank === 0 || player.rank === totalPlayerCount}
+                          disabled={!allowManualOrdering || player.rank === 0 || player.rank === totalPlayerCount}
                           className="p-1 rounded text-slate-600 hover:text-emerald-800 hover:bg-emerald-100 disabled:opacity-30 disabled:cursor-not-allowed transition"
-                          title="نزمکردنەوەی پلەی یاریزان"
+                          title={allowManualOrdering ? 'نزمکردنەوەی پلەی یاریزان' : 'تەنها لە کۆی وەرزدا ڕیزکردنی دەستی بەردەستە'}
                           aria-label={`Move ${player.name} down in the leaderboard`}
                         >
                           <ArrowDown className="w-4 h-4" />

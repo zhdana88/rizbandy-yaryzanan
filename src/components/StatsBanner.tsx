@@ -6,12 +6,16 @@ interface StatsBannerProps {
   players: ComputedPlayerStats[];
   config: RankingConfig;
   onSelectPlayer: (player: ComputedPlayerStats) => void;
+  periodLabel: string;
+  periodMode: 'season' | 'currentMonth' | 'specificMonth';
 }
 
 const StatsBannerComponent: React.FC<StatsBannerProps> = ({
   players,
   config,
   onSelectPlayer,
+  periodLabel,
+  periodMode,
 }) => {
   const champion = players[0];
   const runnerUp = players[1];
@@ -64,7 +68,7 @@ const StatsBannerComponent: React.FC<StatsBannerProps> = ({
         <div className="flex items-center justify-between mb-3">
           <span className="inline-flex items-center gap-1.5 text-xs font-black text-amber-900 bg-amber-100/90 px-2.5 py-0.5 rounded-full border border-amber-300">
             <Trophy className="w-3.5 h-3.5 text-amber-600 fill-amber-500" />
-            پلەی یەکەم (باڵۆن دۆر)
+            {periodMode === 'season' ? 'باشترین یاریزانی وەرز' : 'باشترین یاریزانی مانگ'}
           </span>
           <span className="px-2 py-0.5 rounded-full text-xs font-black bg-amber-400 text-slate-950 shadow-2xs">
             #1
@@ -199,7 +203,7 @@ const StatsBannerComponent: React.FC<StatsBannerProps> = ({
         <div className="flex items-center justify-between mb-3">
           <span className="inline-flex items-center gap-1.5 text-xs font-black text-purple-900 bg-purple-100/90 px-2.5 py-0.5 rounded-full border border-purple-300">
             <Activity className="w-3.5 h-3.5 text-purple-600" />
-            ئاماری گشتی خولەکە
+            ئاماری {periodLabel}
           </span>
           <span className="flex items-center gap-1 text-xs font-bold text-purple-900 bg-purple-100 px-2 py-0.5 rounded-full">
             <Users className="w-3.5 h-3.5 text-purple-700" />

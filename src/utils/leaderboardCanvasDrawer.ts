@@ -383,7 +383,8 @@ export async function drawLeaderboardToCanvas(
   players: ComputedPlayerStats[],
   config: RankingConfig,
   themeConfig: ThemeConfig,
-  customBgColor?: string
+  customBgColor?: string,
+  periodLabel = 'کۆی وەرز',
 ): Promise<HTMLCanvasElement> {
   const scale = 2; // ٢ قات کردنی کوالیتی بۆ ئەوەی ڕێتینا و زۆر ڕوون بێت
   const width = 1180;
@@ -405,7 +406,7 @@ export async function drawLeaderboardToCanvas(
   const loadedAvatars = await preloadPlayerAvatars(players);
 
   // Layout heights
-  const headerHeight = 135;
+  const headerHeight = 155;
   const topSpotlightHeight = (top1 && top2) ? 108 : 0;
   const dangerSpotlightHeight = hasDangerSpotlight ? 108 : 0;
   const tableHeaderHeight = 46;
@@ -497,8 +498,8 @@ export async function drawLeaderboardToCanvas(
   ctx.fillText(`سیستەمی دادپەروەرانەی تۆپی پێ (WPI Score) • فاکتەری یاری: +${config.bonusFactor ?? 0.15}`, width - 95, currentY + 44);
 
   // Date & Total Count Box on Left side
-  const lbDateW = 200;
-  const lbDateH = 58;
+  const lbDateW = 250;
+  const lbDateH = 78;
   ctx.fillStyle = '#f8fafc';
   ctx.fillRect(36, currentY + 8, lbDateW, lbDateH);
   ctx.strokeStyle = '#cbd5e1';
@@ -506,25 +507,28 @@ export async function drawLeaderboardToCanvas(
   ctx.strokeRect(36, currentY + 8, lbDateW, lbDateH);
 
   const todayStr = getTodayISODate();
-  ctx.fillStyle = '#64748b';
-  ctx.font = '10px system-ui, -apple-system, sans-serif';
+  ctx.fillStyle = '#059669';
+  ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'right';
   ctx.save();
   ctx.direction = 'rtl';
-  ctx.fillText('بەرواری نوێکردنەوە:', 36 + lbDateW - 10, currentY + 20);
+  ctx.fillText(periodLabel, 36 + lbDateW - 10, currentY + 23, lbDateW - 20);
 
+  ctx.fillStyle = '#64748b';
+  ctx.font = '10px system-ui, -apple-system, sans-serif';
+  ctx.fillText('بەرواری نوێکردنەوە:', 36 + lbDateW - 10, currentY + 39);
   ctx.fillStyle = '#0f172a';
-  ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
+  ctx.font = 'bold 11px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'right';
-  ctx.fillText(`${formatIsolatedIsoDate(todayStr)} (${formatLiveKurdishFullDate(todayStr)})`, 36 + lbDateW - 10, currentY + 35);
+  ctx.fillText(`${formatIsolatedIsoDate(todayStr)} (${formatLiveKurdishFullDate(todayStr)})`, 36 + lbDateW - 10, currentY + 53, lbDateW - 20);
   ctx.restore();
 
   ctx.fillStyle = '#059669';
   ctx.font = 'bold 11px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'right';
-  ctx.fillText(`کۆی گشتی یاریزانان: ${players.length}`, 36 + lbDateW - 10, currentY + 51);
+  ctx.fillText(`کۆی گشتی یاریزانان: ${players.length}`, 36 + lbDateW - 10, currentY + 70);
 
-  currentY += 80;
+  currentY += 100;
 
   // Divider line below header
   ctx.strokeStyle = '#e2e8f0';

@@ -39,6 +39,8 @@ export interface ComputedPlayerStats extends Player {
   bottomFairScore: number;
   bottomFairRank: number;
   isTapiro: boolean;
+  isSeasonLeader?: boolean;
+  isMonthlyLeader?: boolean;
   pointsPerMatch: number;
   tier: 'champions' | 'top' | 'mid' | 'danger';
 }
@@ -53,6 +55,26 @@ export interface MatchRecord {
   scoreA: number;
   scoreB: number;
   notes?: string;
+  motm?: MatchMotmState;
+}
+
+export interface MatchMotmState {
+  status: 'open' | 'closed' | 'manual';
+  motmPlayerId?: string;
+  nomineeIds?: [string, string];
+  preventSelfVoting: boolean;
+  openedAt?: string;
+  closesAt?: string;
+  expiresAt?: string;
+  finalizedAt?: string;
+  voteCounts?: Record<string, number>;
+}
+
+export interface MonthlyPotmAward {
+  monthKey: string;
+  playerId: string;
+  awardedAt: string;
+  source: 'automatic' | 'admin';
 }
 
 export interface RankingConfig {
@@ -114,6 +136,7 @@ export interface WeeklyFinanceSession {
   pitchCost: number; // manually entered rent for this session
   otherExpenses: ExpenseItem[];
   records: Record<string, PlayerFinanceRecord>;
+  debtOverrides?: Record<string, number | null>; // null = explicitly blank; omitted = use calculated debt
   isCancelled?: boolean;
   isManuallyRecorded?: boolean;
   notes?: string;

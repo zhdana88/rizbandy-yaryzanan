@@ -55,7 +55,7 @@ const PlayerCardGridComponent: React.FC<PlayerCardGridProps> = ({
           <React.Fragment key={player.id}>
             {index === firstUnrankedIndex && (
               <div className="col-span-full rounded-xl border border-slate-700 bg-slate-800/80 px-4 py-2 text-sm font-bold text-slate-300">
-                Unranked — چاوەڕێی یەکەم یاری
+                Unranked — بێ یاری لەم ماوەیەدا
               </div>
             )}
             <div
@@ -101,9 +101,9 @@ const PlayerCardGridComponent: React.FC<PlayerCardGridProps> = ({
               <div className="text-left">
                 <div className="text-lg font-black text-white font-display flex items-baseline gap-1">
                   <span className={player.fairRating >= 6 ? 'text-emerald-400' : 'text-slate-200'}>
-                    {player.fairRating}
+                    {isUnranked ? '—' : player.fairRating}
                   </span>
-                  <span className="text-[10px] text-slate-400 font-normal">/ 10</span>
+                  {!isUnranked && <span className="text-[10px] text-slate-400 font-normal">/ 10</span>}
                 </div>
               </div>
 
@@ -141,7 +141,17 @@ const PlayerCardGridComponent: React.FC<PlayerCardGridProps> = ({
                     )}
                     {isUnranked && (
                       <span className="px-1.5 py-0.2 rounded text-[10px] bg-slate-800 text-slate-300 border border-slate-700">
-                        چاوەڕێی یەکەم یاری
+                        بێ یاری لەم ماوەیەدا
+                      </span>
+                    )}
+                    {player.isSeasonLeader && (
+                      <span className="px-1.5 py-0.2 rounded text-[10px] bg-emerald-950 text-emerald-300 border border-emerald-800">
+                        🏅 باشترین یاریزانی وەرز
+                      </span>
+                    )}
+                    {player.isMonthlyLeader && (
+                      <span className="px-1.5 py-0.2 rounded text-[10px] bg-sky-950 text-sky-300 border border-sky-800">
+                        📅 باشترین یاریزانی مانگ
                       </span>
                     )}
                     {player.isTapiro && (
@@ -170,15 +180,15 @@ const PlayerCardGridComponent: React.FC<PlayerCardGridProps> = ({
               </div>
               <div>
                 <div className="text-[10px] text-emerald-400">بردنەوە</div>
-                <div className="text-xs font-bold text-emerald-400 font-display">{player.wins}</div>
+                <div className="text-xs font-bold text-emerald-400 font-display">{isUnranked ? '—' : player.wins}</div>
               </div>
               <div>
                 <div className="text-[10px] text-slate-400">یەکسان</div>
-                <div className="text-xs font-bold text-slate-300 font-display">{player.draws}</div>
+                <div className="text-xs font-bold text-slate-300 font-display">{isUnranked ? '—' : player.draws}</div>
               </div>
               <div>
                 <div className="text-[10px] text-rose-400">دۆڕان</div>
-                <div className="text-xs font-bold text-rose-400 font-display">{player.losses}</div>
+                <div className="text-xs font-bold text-rose-400 font-display">{isUnranked ? '—' : player.losses}</div>
               </div>
             </div>
 
@@ -186,15 +196,15 @@ const PlayerCardGridComponent: React.FC<PlayerCardGridProps> = ({
             <div className="space-y-1.5 mb-3">
               <div className="flex items-center justify-between text-xs">
                 <span className="text-slate-400">WPIی خام:</span>
-                <span className="font-extrabold text-emerald-300 font-display">{player.wpi}</span>
+                <span className="font-extrabold text-emerald-300 font-display">{isUnranked ? '—' : player.wpi}</span>
               </div>
               <div className="flex items-center justify-between text-xs">
                 <span className="text-slate-400">WPI بە پێی بەشداری:</span>
-                <span className="font-extrabold text-teal-300 font-display">{player.adjustedWpi}</span>
+                <span className="font-extrabold text-teal-300 font-display">{isUnranked ? '—' : player.adjustedWpi}</span>
               </div>
               <div className="flex items-center justify-between text-xs">
                 <span className="text-slate-400">ڕێژەی بردنەوە:</span>
-                <span className="font-extrabold text-emerald-300 font-display">{player.winRate}%</span>
+                <span className="font-extrabold text-emerald-300 font-display">{isUnranked ? '—' : `${player.winRate}%`}</span>
               </div>
               <div className="w-full bg-slate-800 rounded-full h-1.5 overflow-hidden">
                 <div

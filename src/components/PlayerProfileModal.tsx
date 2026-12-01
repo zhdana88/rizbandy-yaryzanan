@@ -17,12 +17,17 @@ import {
   Edit3,
   Trash2
 } from 'lucide-react';
-import { ComputedPlayerStats, RankingConfig } from '../types';
+import { ComputedPlayerStats, MatchRecord, MonthlyPotmAward, RankingConfig } from '../types';
+import { getBestDuoPartner, getMostFacedRival } from '../utils/duoChemistry';
+import {formatPotmMonthLabel} from '../utils/monthlyAwards';
 
 interface PlayerProfileModalProps {
   player: ComputedPlayerStats | null;
   allPlayers: ComputedPlayerStats[];
+  matchHistory: MatchRecord[];
+  potmAwards: MonthlyPotmAward[];
   config: RankingConfig;
+  periodLabel: string;
   isAdmin?: boolean;
   onClose: () => void;
   onSelectComparePlayer?: (player: ComputedPlayerStats) => void;
@@ -33,7 +38,10 @@ interface PlayerProfileModalProps {
 export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
   player,
   allPlayers,
+  matchHistory,
+  potmAwards,
   config,
+  periodLabel,
   isAdmin = false,
   onClose,
   onEditPlayer,
@@ -70,10 +78,15 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
   const isDanger = player.tier === 'danger';
 
   // Win, Draw, Loss percentage calculation
-  const total = Math.max(player.totalMatches, 1);
-  const winPercent = Math.round((player.wins / total) * 100);
-  const drawPercent = Math.round((player.draws / total) * 100);
-  const lossPercent = Math.round((player.losses / total) * 100);
+  const hasPeriodMatches = player.totalMatches > 0;
+  const winPercent = hasPeriodMatches ? Math.round((player.wins / player.totalMatches) * 100) : 0;
+  const drawPercent = hasPeriodMatches ? Math.round((player.draws / player.totalMatches) * 100) : 0;
+  const lossPercent = hasPeriodMatches ? Math.round((player.losses / player.totalMatches) * 100) : 0;
+  const bestDuoPartner = getBestDuoPartner(player.id, allPlayers, matchHistory);
+  const mostFacedRival = getMostFacedRival(player.id, allPlayers, matchHistory);
+  const potmTitles = potmAwards
+    .filter((award) => award.playerId === player.id)
+    .sort((a, b) => b.monthKey.localeCompare(a.monthKey));
 
   return (
     <div 
@@ -148,6 +161,16 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-800 text-slate-400 border border-slate-700">
                   {getPositionLabel(player.position)}
                 </span>
+                {player.isSeasonLeader && (
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-950 text-emerald-300 border border-emerald-800">
+                    🏅 باشترین یاریزانی وەرز
+                  </span>
+                )}
+                {player.isMonthlyLeader && (
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-sky-950 text-sky-300 border border-sky-800">
+                    📅 باشترین یاریزانی مانگ
+                  </span>
+                )}
                 {player.status === 'injured' && (
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-950/80 text-rose-300 border border-rose-800/60">
                     🩹 تووشبوو بە پێکان (پارێزراو)
@@ -156,8 +179,11 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
               </div>
 
               <p className="text-xs text-slate-400 mt-1">
-                بەشدار لە {player.totalMatches} یاری • {player.totalPoints} خاڵی بەدەستهاتوو
+                {periodLabel} • بەشدار لە {player.totalMatches} یاری • {player.totalPoints} خاڵی بەدەستهاتوو
               </p>
+              {!hasPeriodMatches && (
+                <p className="mt-1 text-xs font-bold text-amber-300">بێ یاری لەم ماوەیەدا</p>
+              )}
             </div>
           </div>
 
@@ -166,19 +192,19 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
             
             <div className="bg-slate-950 p-3.5 rounded-2xl border border-slate-800/80 text-center">
               <div className="text-xs text-slate-400 mb-1">ڕێتینگی دادپەروەرانە</div>
-              <div className="text-2xl font-black text-emerald-400 font-display">{player.fairRating}</div>
+              <div className="text-2xl font-black text-emerald-400 font-display">{hasPeriodMatches ? player.fairRating : '—'}</div>
               <div className="text-[10px] text-slate-500 mt-0.5">لە ۱۰</div>
             </div>
 
             <div className="bg-slate-950 p-3.5 rounded-2xl border border-slate-800/80 text-center">
               <div className="text-xs text-slate-400 mb-1">نمرەی WPI</div>
-              <div className="text-2xl font-black text-white font-display">{player.wpi}</div>
-              <div className="text-[10px] text-emerald-400 mt-0.5">Adjusted WPI: {player.adjustedWpi}</div>
+              <div className="text-2xl font-black text-white font-display">{hasPeriodMatches ? player.wpi : '—'}</div>
+              <div className="text-[10px] text-emerald-400 mt-0.5">Adjusted WPI: {hasPeriodMatches ? player.adjustedWpi : '—'}</div>
             </div>
 
             <div className="bg-slate-950 p-3.5 rounded-2xl border border-slate-800/80 text-center">
               <div className="text-xs text-slate-400 mb-1">ڕێژەی بردنەوە</div>
-              <div className="text-2xl font-black text-blue-400 font-display">{player.winRate}%</div>
+              <div className="text-2xl font-black text-blue-400 font-display">{hasPeriodMatches ? `${player.winRate}%` : '—'}</div>
               <div className="text-[10px] text-slate-500 mt-0.5">خاڵی خاو</div>
             </div>
 
@@ -189,6 +215,71 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
             </div>
 
           </div>
+
+          {/* Read-only pair insights derived from recorded matches */}
+          <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+            <section className="min-w-0 rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.04] p-3.5">
+              <div className="text-xs font-bold text-emerald-300">Best Duo Partner / باشترین هاوتیپ</div>
+              {bestDuoPartner ? (
+                <>
+                  <div className="mt-1 truncate text-base font-black text-white">{bestDuoPartner.playerName}</div>
+                  <div className="mt-1 text-xs text-slate-400">
+                    {bestDuoPartner.stats.sameTeamMatches} یاری پێکەوە • {bestDuoPartner.stats.chemistryWinRate}% W
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    W {bestDuoPartner.stats.sameTeamWins} · D {bestDuoPartner.stats.sameTeamDraws} · L {bestDuoPartner.stats.sameTeamLosses}
+                  </div>
+                </>
+              ) : (
+                <p className="mt-2 text-xs text-slate-400">
+                  پێویستی بە لانیکەم ٢ یاری پێکەوەیە بۆ دیاریکردنی هاوتیپ.
+                </p>
+              )}
+            </section>
+
+            <section className="min-w-0 rounded-2xl border border-sky-500/20 bg-sky-500/[0.04] p-3.5">
+              <div className="text-xs font-bold text-sky-300">Most Faced Rival / زۆرترین ڕکابەری ڕووبەڕوو</div>
+              {mostFacedRival ? (
+                <>
+                  <div className="mt-1 truncate text-base font-black text-white">{mostFacedRival.playerName}</div>
+                  <div className="mt-1 text-xs text-slate-400">
+                    {mostFacedRival.stats.headToHeadMatches} یاری ڕووبەڕوو
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    تۆ {mostFacedRival.stats.player1Wins} W · {mostFacedRival.stats.headToHeadDraws} D · ئەو {mostFacedRival.stats.player2Wins} W
+                  </div>
+                </>
+              ) : (
+                <p className="mt-2 text-xs text-slate-400">هێشتا یارییەکی دژی یەک تۆمار نەکراوە.</p>
+              )}
+            </section>
+          </div>
+
+          <section className="min-w-0 rounded-2xl border border-amber-400/30 bg-gradient-to-br from-amber-400/[0.08] to-slate-950/60 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-200">
+                <Trophy className="h-4 w-4" />
+                Player of the Month / باشترین یاریزانی مانگانە
+              </div>
+              <span className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2.5 py-1 text-xs font-black text-amber-100">
+                🏆 {potmTitles.length}
+              </span>
+            </div>
+            {potmTitles.length === 0 ? (
+              <p className="mt-2 text-xs text-slate-400">هێشتا خەڵاتی POTM بۆ ئەم یاریزانە تۆمار نەکراوە.</p>
+            ) : (
+              <ul className="mt-2 max-h-40 space-y-1.5 overflow-y-auto">
+                {potmTitles.map((award) => (
+                  <li key={award.monthKey} className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-amber-500/20 bg-slate-950/70 px-2.5 py-2 text-[11px]">
+                    <span className="min-w-0 truncate font-bold text-white">{formatPotmMonthLabel(award.monthKey)}</span>
+                    <span className="shrink-0 rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 font-black text-amber-200">
+                      POTM Champion
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
 
           {/* Detailed Points & Match Bonus Calculation */}
           <div className="bg-slate-950/80 p-4 rounded-2xl border border-slate-800">
@@ -226,39 +317,46 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
               <span>{player.totalMatches} یاری</span>
             </div>
 
-            {/* Progress Multi-Bar */}
-            <div className="w-full h-4 rounded-full overflow-hidden flex bg-slate-800">
-              <div
-                className="bg-emerald-500 h-full transition-all"
-                style={{ width: `${winPercent}%` }}
-                title={`بردنەوە: ${player.wins} (${winPercent}%)`}
-              />
-              <div
-                className="bg-slate-500 h-full transition-all"
-                style={{ width: `${drawPercent}%` }}
-                title={`یەکسانبوون: ${player.draws} (${drawPercent}%)`}
-              />
-              <div
-                className="bg-rose-500 h-full transition-all"
-                style={{ width: `${lossPercent}%` }}
-                title={`دۆڕان: ${player.losses} (${lossPercent}%)`}
-              />
-            </div>
+            {hasPeriodMatches ? (
+              <>
+                <div className="w-full h-4 rounded-full overflow-hidden flex bg-slate-800">
+                  <div
+                    className="bg-emerald-500 h-full transition-all"
+                    style={{ width: `${winPercent}%` }}
+                    title={`بردنەوە: ${player.wins} (${winPercent}%)`}
+                  />
+                  <div
+                    className="bg-slate-500 h-full transition-all"
+                    style={{ width: `${drawPercent}%` }}
+                    title={`یەکسانبوون: ${player.draws} (${drawPercent}%)`}
+                  />
+                  <div
+                    className="bg-rose-500 h-full transition-all"
+                    style={{ width: `${lossPercent}%` }}
+                    title={`دۆڕان: ${player.losses} (${lossPercent}%)`}
+                  />
+                </div>
 
-            <div className="flex items-center justify-between text-xs mt-3 pt-2 border-t border-slate-800/60">
-              <span className="flex items-center gap-1.5 text-emerald-400 font-bold">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-                {player.wins} بردنەوە ({winPercent}%)
-              </span>
-              <span className="flex items-center gap-1.5 text-slate-400 font-medium">
-                <span className="w-2.5 h-2.5 rounded-full bg-slate-500" />
-                {player.draws} یەکسان ({drawPercent}%)
-              </span>
-              <span className="flex items-center gap-1.5 text-rose-400 font-bold">
-                <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
-                {player.losses} دۆڕان ({lossPercent}%)
-              </span>
-            </div>
+                <div className="flex items-center justify-between text-xs mt-3 pt-2 border-t border-slate-800/60">
+                  <span className="flex items-center gap-1.5 text-emerald-400 font-bold">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                    {player.wins} بردنەوە ({winPercent}%)
+                  </span>
+                  <span className="flex items-center gap-1.5 text-slate-400 font-medium">
+                    <span className="w-2.5 h-2.5 rounded-full bg-slate-500" />
+                    {player.draws} یەکسان ({drawPercent}%)
+                  </span>
+                  <span className="flex items-center gap-1.5 text-rose-400 font-bold">
+                    <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
+                    {player.losses} دۆڕان ({lossPercent}%)
+                  </span>
+                </div>
+              </>
+            ) : (
+              <p className="rounded-xl border border-amber-900/60 bg-amber-950/30 px-3 py-4 text-center text-sm font-bold text-amber-300">
+                بێ یاری لەم ماوەیەدا
+              </p>
+            )}
           </div>
 
           {/* Head-to-Head Comparison Tool */}
@@ -300,9 +398,11 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                 </div>
 
                 <div className="grid grid-cols-3 gap-2 text-center py-1 border-b border-slate-800/60">
-                  <span className="font-bold text-emerald-400 font-display">{player.fairRating}</span>
+                  <span className="font-bold text-emerald-400 font-display">{hasPeriodMatches ? player.fairRating : '—'}</span>
                   <span className="text-slate-400">ڕێتینگ (Rating)</span>
-                  <span className="font-bold text-blue-400 font-display">{comparePlayer.fairRating}</span>
+                  <span className="font-bold text-blue-400 font-display">
+                    {comparePlayer.totalMatches > 0 ? comparePlayer.fairRating : '—'}
+                  </span>
                 </div>
 
                 <div className="grid grid-cols-3 gap-2 text-center py-1 border-b border-slate-800/60">
@@ -312,9 +412,11 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                 </div>
 
                 <div className="grid grid-cols-3 gap-2 text-center py-1">
-                  <span className="font-bold text-white font-display">{player.winRate}%</span>
+                  <span className="font-bold text-white font-display">{hasPeriodMatches ? `${player.winRate}%` : '—'}</span>
                   <span className="text-slate-400">ڕێژەی سەرکەوتن</span>
-                  <span className="font-bold text-white font-display">{comparePlayer.winRate}%</span>
+                  <span className="font-bold text-white font-display">
+                    {comparePlayer.totalMatches > 0 ? `${comparePlayer.winRate}%` : '—'}
+                  </span>
                 </div>
               </div>
             ) : (

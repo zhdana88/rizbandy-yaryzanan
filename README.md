@@ -73,14 +73,24 @@ availability, monitor both the hosting deployment and Supabase project status.
    [`supabase/migrations/20261029010000_harden_app_state_writes.sql`](./supabase/migrations/20261029010000_harden_app_state_writes.sql),
    [`supabase/migrations/20261116000000_enforce_admin_only_app_state_writes.sql`](./supabase/migrations/20261116000000_enforce_admin_only_app_state_writes.sql),
    [`supabase/migrations/20261116010000_restrict_app_state_to_admin_email.sql`](./supabase/migrations/20261116010000_restrict_app_state_to_admin_email.sql),
-   [`supabase/migrations/20261122000000_repair_public_app_state_access.sql`](./supabase/migrations/20261122000000_repair_public_app_state_access.sql).
+   [`supabase/migrations/20261122000000_repair_public_app_state_access.sql`](./supabase/migrations/20261122000000_repair_public_app_state_access.sql),
+   [`supabase/migrations/20261125000000_secure_motm_ballots.sql`](./supabase/migrations/20261125000000_secure_motm_ballots.sql),
+   [`supabase/migrations/20261126000000_motm_duel_and_device_ballots.sql`](./supabase/migrations/20261126000000_motm_duel_and_device_ballots.sql),
+   [`supabase/migrations/20261127000000_allow_anonymous_device_motm_votes.sql`](./supabase/migrations/20261127000000_allow_anonymous_device_motm_votes.sql).
    The first creates a single shared state row table, an owner membership
    table, RLS policies, and enables Realtime. The later migrations explicitly
-   revoke broad table grants and re-apply the allowlisted policies. The final
-   migration repairs missing/incomplete table columns and reinstates the
-   intended policies: public clients can read only the `default` app state;
+   revoke broad table grants and re-apply the allowlisted policies. The app
+   state repair migration repairs missing/incomplete table columns and
+   reinstates the intended policies: public clients can read only the
+   `default` app state;
    writes additionally require the authenticated email to match
-   `zhdana88@gmail.com` and the account UUID to be in `app_admins`.
+   `zhdana88@gmail.com` and the account UUID to be in `app_admins`. The MOTM
+   first MOTM migration moves existing voter-to-candidate mappings into
+   private ballot tables, removes them from the public app state, gives the server
+   route exclusive table access, and schedules server-side expiration
+   resolution every minute with Supabase's `pg_cron` extension. The follow-up
+   MOTM migration adds the two-candidate duel and persistent browser-token
+   ballot constraint.
 3. In **Authentication → Providers → Email**, enable password sign-in and
    disable public sign-ups. In **Authentication → Users**, ensure the
    `zhdana88@gmail.com` user exists and has a password configured. If the
@@ -129,8 +139,46 @@ availability, monitor both the hosting deployment and Supabase project status.
    browser's local storage. Check it before initializing if you have multiple
    local copies of the data.
 
-Do not expose a Supabase service-role key. It bypasses RLS and is not needed by
-this browser-only app.
+Do not expose a Supabase service-role key in the browser or a `VITE_` variable.
+The MOTM server route requires `SUPABASE_SERVICE_ROLE_KEY` to access private
+ballots; set it only as a server-side secret on Vercel or Cloudflare Pages.
+
+## Secret-ballot MOTM voting
+
+The admin selects exactly two players from the winning team (or any match
+participant if the match is tied) and can copy a match-specific Messenger URL
+from the MOTM panel. Opening `/?motm=<matchId>` immediately displays the
+head-to-head ballot; one tap on either nominee submits the vote. The 24-hour
+window begins when voting opens or resets. The database enforces one ballot
+per persistent browser token for the match and rejects votes outside the two
+nominees. Public responses contain only aggregate counts, status, nominees,
+remaining time, and the winner. Individual vote details are returned only
+after the server verifies the allowlisted Super Admin session and membership.
+Open voting pages refresh counts from Supabase Realtime and retain a
+15-second polling fallback.
+
+The browser token is persisted in local storage and a same-site cookie fallback;
+the server stores a hash as the anonymous ballot identity and independently
+enforces token uniqueness. This identifies a persistent browser profile, not
+the physical handset: clearing its site data or using another browser can
+create a new token. The browser also stores a local receipt to prevent an
+accidental second tap. Ties
+resolve using the ranking order captured when voting opens; the Super Admin can
+override the result. Each MOTM win contributes one derived bonus point to that
+player's monthly award calculation; match scores, the base WPI formula, and
+financial records remain unchanged. The latest finalized MOTM winner is
+spotlighted in the Home hero for up to seven days, and monthly standings show
+the month-specific MOTM stars, adjusted monthly WPI, and total score. Home and
+Rankings include month selectors and the POTM champion card. A Super Admin can
+lock the current month's leader with “Crown Monthly Champion”; otherwise a
+completed calendar month's top scorer is crowned automatically. POTM records
+are saved in shared app state and listed on the winner's player profile.
+
+Set `SUPABASE_SERVICE_ROLE_KEY` in the server environment alongside
+`SUPABASE_URL` / `SUPABASE_ANON_KEY` (or the existing `VITE_` aliases). The
+same-origin `/api/motm` handler is available through both `api/motm.ts` (Vercel) and
+`functions/api/motm.ts` (Cloudflare Pages). Do not deploy the frontend voting
+path until the SQL migration and server secret are configured.
 
 ## Cloudflare AI Gateway (Workers AI)
 

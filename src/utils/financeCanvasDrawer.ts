@@ -1,5 +1,5 @@
 import { WeeklyFinanceSession, Player } from '../types';
-import { computeSessionSummary, formatCurrency, formatDisplayDate, getFinanceRecordStatus, isGoalkeeper } from './financeUtils';
+import { computeSessionSummary, formatCurrency, formatDisplayDate, getFinanceRecordStatus, getSessionPlayerDebt, isGoalkeeper } from './financeUtils';
 import { getDefaultAvatar } from './avatarHelper';
 import { formatLiveKurdishFullDate, getTodayISODate } from './dateHelper';
 import { formatIsolatedIsoDate } from './dateFormatter';
@@ -768,7 +768,7 @@ export async function drawFinanceToCanvas(options: FinanceDrawerOptions): Promis
       const rec = session.records[p.id];
       const status = session.isCancelled ? 'cancelled' : rec ? getFinanceRecordStatus(rec) : 'pending';
       const paid = rec?.paidAmount ?? null;
-      const debt = session.isCancelled ? 0 : rec ? rec.currentDebt : 0;
+      const debt = session.isCancelled ? 0 : getSessionPlayerDebt(session, p.id);
       const isGK = isGoalkeeper(p);
       const rowMidY = rowY + rowHeight / 2;
 

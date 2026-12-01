@@ -1,5 +1,7 @@
 import type {SupabaseClient} from '@supabase/supabase-js';
 import {normalizeLineupMatchState} from '../utils/persistentStorage';
+import {sanitizeMatchHistory} from '../utils/motm';
+import {sanitizeMonthlyPotmAwards} from '../utils/monthlyAwards';
 import type {FullAppState} from '../utils/persistentStorage';
 import {isConfiguredAdminEmail} from './adminAccess';
 import type {Database, Json} from './supabase';
@@ -36,7 +38,12 @@ export function parseCloudAppState(value: unknown): FullAppState {
   if (value.lineup && !lineup) {
     console.warn('[CloudState] Ignoring malformed lineup data while loading the shared app state.');
   }
-  return {...value, lineup};
+  return {
+    ...value,
+    matchHistory: sanitizeMatchHistory(value.matchHistory),
+    lineup,
+    potmAwards: sanitizeMonthlyPotmAwards(value.potmAwards),
+  };
 }
 
 export function getCloudStateFingerprint(state: FullAppState): string {
@@ -44,9 +51,10 @@ export function getCloudStateFingerprint(state: FullAppState): string {
     players: state.players,
     config: state.config,
     themeConfig: state.themeConfig,
-    matchHistory: state.matchHistory,
+    matchHistory: sanitizeMatchHistory(state.matchHistory),
     financeSessions: state.financeSessions,
     lineup: state.lineup,
+    potmAwards: state.potmAwards,
   });
 }
 
@@ -97,7 +105,10 @@ export async function insertCloudAppState(
   await assertAdmin(client);
   const {error} = await client
     .from('app_state')
-    .insert({id: APP_STATE_ID, state: toJson(state)});
+    .insert({id: APP_STATE_ID, state: toJson({
+      ...state,
+      matchHistory: sanitizeMatchHistory(state.matchHistory),
+    })});
 
   if (error) throw error;
 }
@@ -110,7 +121,10 @@ export async function updateCloudAppState(
   const {data, error} = await client
     .from('app_state')
     .upsert(
-      {id: APP_STATE_ID, state: toJson(state), updated_at: new Date().toISOString()},
+      {id: APP_STATE_ID, state: toJson({
+        ...state,
+        matchHistory: sanitizeMatchHistory(state.matchHistory),
+      }), updated_at: new Date().toISOString()},
       {onConflict: 'id'},
     );
 

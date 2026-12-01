@@ -118,9 +118,12 @@ export const calculatePlayerDebtsUpToSession = (
 
     for (const [playerId, record] of Object.entries(session.records || {})) {
       if (record && getFinanceRecordStatus(record) !== 'pending') {
-        debts[playerId] = nonNegativeAmount(record.currentDebt);
+        debts[playerId] = getSessionPlayerDebt(session, playerId);
       }
     }
+    Object.keys(session.debtOverrides || {}).forEach((playerId) => {
+      debts[playerId] = getSessionPlayerDebt(session, playerId);
+    });
   }
 
   return debts;
@@ -151,6 +154,17 @@ export const getFinanceRecordStatus = (record: PlayerFinanceRecord): PlayerAtten
   ) return record.status;
   if (record.isExempt) return 'exempt';
   return record.attended ? 'attended' : 'absent';
+};
+
+export const getSessionPlayerDebt = (
+  session: WeeklyFinanceSession,
+  playerId: string,
+): number => {
+  const overrides = session.debtOverrides;
+  if (overrides && Object.prototype.hasOwnProperty.call(overrides, playerId)) {
+    return nonNegativeAmount(overrides[playerId]);
+  }
+  return nonNegativeAmount(session.records?.[playerId]?.currentDebt);
 };
 
 // Calculate summary totals for a session
@@ -196,7 +210,7 @@ export const computeSessionSummary = (session: WeeklyFinanceSession): SessionFin
     };
   }
 
-  Object.values(session.records || {}).forEach((rec) => {
+  Object.entries(session.records || {}).forEach(([playerId, rec]) => {
     if (!rec || typeof rec !== 'object') return;
     const status = getFinanceRecordStatus(rec);
     if (status === 'pending') return;
@@ -214,7 +228,19 @@ export const computeSessionSummary = (session: WeeklyFinanceSession): SessionFin
     if (rec.paidAmount !== null && Number.isFinite(Number(rec.paidAmount))) {
       totalCollected += nonNegativeAmount(rec.paidAmount);
     }
-    const debt = nonNegativeAmount(rec.currentDebt);
+    const debt = getSessionPlayerDebt(session, playerId);
+    if (debt > 0) {
+      totalOutstandingDebt += debt;
+      debtorsCount++;
+    } else {
+      settledCount++;
+    }
+  });
+
+  Object.keys(session.debtOverrides || {}).forEach((playerId) => {
+    const record = session.records?.[playerId];
+    if (record && getFinanceRecordStatus(record) !== 'pending') return;
+    const debt = getSessionPlayerDebt(session, playerId);
     if (debt > 0) {
       totalOutstandingDebt += debt;
       debtorsCount++;
@@ -298,13 +324,14 @@ export const computeMultiSessionSummary = (
     .filter((session) => !session.isCancelled)
     .sort((a, b) => a.date.localeCompare(b.date))
     .forEach((session) => {
-      Object.values(session.records || {}).forEach((record) => {
+      Object.entries(session.records || {}).forEach(([playerId, record]) => {
         if (!record || typeof record !== 'object') return;
         if (getFinanceRecordStatus(record) !== 'pending') {
-          if (typeof record.playerId === 'string') {
-            latestPlayerDebts[record.playerId] = nonNegativeAmount(record.currentDebt);
-          }
+          latestPlayerDebts[playerId] = getSessionPlayerDebt(session, playerId);
         }
+      });
+      Object.keys(session.debtOverrides || {}).forEach((playerId) => {
+        latestPlayerDebts[playerId] = getSessionPlayerDebt(session, playerId);
       });
     });
 
