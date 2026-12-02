@@ -94,7 +94,9 @@ export function getEffectivePotmAwards(
   currentMonthKey: string,
 ): MonthlyPotmAward[] {
   const awards = sanitizeMonthlyPotmAwards(savedAwards)
-    .filter((award) => award.source === 'admin');
+    .filter((award) => award.source === 'admin')
+    .filter((award) => getMonthlyPotmStandings(players, matches, award.monthKey, config)
+      .some((standing) => standing.player.id.trim() === award.playerId.trim()));
   const recordedMonths = new Set(awards.map((award) => award.monthKey));
 
   getAvailableMatchMonths(matches)

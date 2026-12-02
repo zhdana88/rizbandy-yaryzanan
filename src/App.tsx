@@ -753,10 +753,7 @@ export default function App() {
     const sortAwards = (awards: MonthlyPotmAward[]) => (
       [...awards].sort((a, b) => a.monthKey.localeCompare(b.monthKey))
     );
-    const nextAwards = sortAwards(sanitizeMonthlyPotmAwards([
-      ...potmAwards.filter((award) => award.source === 'admin'),
-      ...effectivePotmAwards.filter((award) => award.source === 'automatic'),
-    ]));
+    const nextAwards = sortAwards(sanitizeMonthlyPotmAwards(effectivePotmAwards));
     const currentAwards = sortAwards(sanitizeMonthlyPotmAwards(potmAwards));
     if (JSON.stringify(nextAwards) !== JSON.stringify(currentAwards)) {
       setPotmAwards(nextAwards);
@@ -773,8 +770,11 @@ export default function App() {
     [periodPlayers, config, rankingPeriodMode],
   );
   const seasonLeaderId = seasonRankedPlayers.find((player) => player.rank === 1)?.id;
-  const monthlyLeaderId = effectivePotmAwards.find((award) => award.monthKey === activeMonthKey)?.playerId
-    ?? monthlyAwardStandings[0]?.player.id;
+  const monthlyAwardPlayerId = effectivePotmAwards
+    .find((award) => award.monthKey === activeMonthKey)?.playerId.trim();
+  const monthlyLeaderId = monthlyAwardStandings.find(
+    (standing) => standing.player.id.trim() === monthlyAwardPlayerId,
+  )?.player.id ?? monthlyAwardStandings[0]?.player.id;
   // Injuries do not remove award eligibility, and period ranks never modify stored history.
   const rankedPlayers = useMemo(
     () => periodRankedPlayers.map((player) => ({
@@ -1009,11 +1009,6 @@ export default function App() {
 
   const handleCrownMonthlyChampion = useCallback((monthKey: string, playerId: string) => {
     if (!requireAdmin()) return;
-    if (potmAwards.some((award) => award.monthKey === monthKey && award.source === 'admin')) {
-      showToast('خەڵاتی ئەم مانگە پێشتر تاجی کراوە و قوفڵە.', 'error');
-      return;
-    }
-
     const standing = getMonthlyPotmStandings(players, seasonMatches, monthKey, config)
       .find((entry) => entry.player.id === playerId);
     if (!standing) {
@@ -1021,17 +1016,18 @@ export default function App() {
       return;
     }
 
-    setPotmAwards((current) => current.some((award) => award.monthKey === monthKey && award.source === 'admin')
-      ? current
-      : [...current.filter((award) => award.monthKey !== monthKey), {
+    setPotmAwards((current) => [
+      ...current.filter((award) => award.monthKey !== monthKey),
+      {
         monthKey,
         playerId,
         awardedAt: new Date().toISOString(),
         source: 'admin',
-      }]);
+      },
+    ]);
     showToast(`خەڵاتی ${formatRankingMonth(monthKey)} بۆ ${standing.player.name} تاجی کرا.`);
     confetti({particleCount: 70, spread: 75, origin: {y: 0.65}});
-  }, [config, players, potmAwards, requireAdmin, seasonMatches, showToast]);
+  }, [config, players, requireAdmin, seasonMatches, showToast]);
 
   // Handler: Excel Export
   const handleExportExcel = async () => {

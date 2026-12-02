@@ -1,4 +1,4 @@
-import React, {useMemo, useRef, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {CalendarDays, Crown, Download, Trophy} from 'lucide-react';
 import {exportCanvasImageMobile, type ExportFileHandle} from '../utils/mobileExportHelper';
 import type {MatchRecord, MonthlyPotmAward, Player, RankingConfig} from '../types';
@@ -57,6 +57,20 @@ function hasRenderedCanvasContent(canvas: HTMLCanvasElement): boolean {
   }
 }
 
+function getSafeCaptureScale(element: HTMLElement): number {
+  const bounds = element.getBoundingClientRect();
+  const width = Math.max(1, Math.ceil(bounds.width));
+  const height = Math.max(1, Math.ceil(bounds.height));
+  const maxDimension = 8192;
+  const maxPixelCount = 32_000_000;
+  return Math.min(
+    3,
+    maxDimension / width,
+    maxDimension / height,
+    Math.sqrt(maxPixelCount / (width * height)),
+  );
+}
+
 export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
   players,
   matches,
@@ -74,35 +88,45 @@ export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
     [players, matches, selectedMonthKey, config],
   );
   const monthAwards = awards.filter((entry) => entry.monthKey === selectedMonthKey);
-  const award = monthAwards.find((entry) => entry.source === 'admin') ?? monthAwards[0];
+  const manualAward = monthAwards.find((entry) => entry.source === 'admin');
+  const automaticAward = monthAwards.find((entry) => entry.source === 'automatic');
   const leader = standings[0];
   const normalizedPlayerId = (id: string) => id.trim();
-  const awardedPlayerId = award ? normalizedPlayerId(award.playerId) : undefined;
+  const awardedPlayerId = manualAward ? normalizedPlayerId(manualAward.playerId) : undefined;
   const awardedStanding = awardedPlayerId
     ? standings.find((entry) => normalizedPlayerId(entry.player.id) === awardedPlayerId)
     : undefined;
-  const awardedPlayer = awardedPlayerId
-    ? players.find((player) => normalizedPlayerId(player.id) === awardedPlayerId)
-    : undefined;
-  const isManualAward = award?.source === 'admin';
-  const champion = isManualAward
-    ? awardedStanding ?? (awardedPlayer ? undefined : leader)
-    : leader;
+  const isManualAward = Boolean(manualAward && awardedStanding);
+  const champion = isManualAward ? awardedStanding : leader;
   const championMasterPlayer = champion
     ? players.find((player) => normalizedPlayerId(player.id) === normalizedPlayerId(champion.player.id))
-    : awardedPlayer;
-  const championPlayer = champion
+    : undefined;
+  const championPlayer = champion && championMasterPlayer
     ? {
+      ...championMasterPlayer,
       ...champion.player,
-      name: championMasterPlayer?.name ?? champion.player.name,
-      avatar: championMasterPlayer?.avatar ?? champion.player.avatar,
+      name: championMasterPlayer.name,
+      avatar: championMasterPlayer.avatar,
     }
-    : championMasterPlayer;
-  const isOfficial = Boolean(award) || selectedMonthKey < currentMonthKey;
+    : champion
+      ? champion.player
+      : undefined;
+  const award = isManualAward
+    ? manualAward
+    : automaticAward && leader
+      && normalizedPlayerId(automaticAward.playerId) === normalizedPlayerId(leader.player.id)
+      ? automaticAward
+      : undefined;
+  const isOfficial = Boolean(award) || (selectedMonthKey < currentMonthKey && Boolean(champion));
   const playerName = championPlayer?.name;
   const exportTargetRef = useRef<HTMLElement | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [exportStatus, setExportStatus] = useState('');
+  const [selectedChampionId, setSelectedChampionId] = useState('');
+
+  useEffect(() => {
+    setSelectedChampionId(champion?.player.id ?? '');
+  }, [selectedMonthKey, champion?.player.id]);
 
   const handleExportImage = async () => {
     if (!isAdmin) return;
@@ -118,6 +142,7 @@ export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
     const isInAppBrowser = /FBAN|FBAV|Messenger|Instagram|Line\//i.test(navigator.userAgent);
     const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
     const supportsDownload = 'download' in document.createElement('a');
+    const captureScale = getSafeCaptureScale(exportTarget);
     let saveFileHandle: Promise<ExportFileHandle> | undefined;
     if (!isMobile) {
       const savePickerWindow = window as Window & {
@@ -171,7 +196,7 @@ export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
               }
             });
           },
-          scale: 2,
+          scale: captureScale,
           useCORS: true,
         });
         if (!hasRenderedCanvasContent(canvas)) {
@@ -183,7 +208,7 @@ export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
         canvas = await toCanvas(exportTarget, {
           backgroundColor: '#020617',
           cacheBust: true,
-          pixelRatio: 2,
+          pixelRatio: captureScale,
           imagePlaceholder: 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=',
           filter: (element) => element.dataset.html2canvasIgnore !== 'true',
         });
@@ -339,14 +364,34 @@ export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
                   </p>
                 )}
               </div>
-              {isAdmin && !award && !isOfficial && champion && (
-                <button
-                  type="button"
-                  onClick={() => onCrownMonthlyChampion(selectedMonthKey, champion.player.id)}
-                  className="min-h-11 w-full rounded-xl border border-amber-300/50 bg-amber-300 px-3 py-2 text-xs font-black text-slate-950 shadow-lg shadow-amber-500/10 transition hover:bg-amber-200 sm:w-auto"
+              {isAdmin && standings.length > 0 && (
+                <div
+                  data-html2canvas-ignore="true"
+                  className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row"
                 >
-                  تاجدانانی باشترین یاریزانی مانگ / Crown Monthly Champion
-                </button>
+                  <label className="sr-only" htmlFor="potm-champion-select">هەڵبژاردنی براوەی مانگ</label>
+                  <select
+                    id="potm-champion-select"
+                    aria-label="هەڵبژاردنی براوەی مانگ"
+                    value={selectedChampionId}
+                    onChange={(event) => setSelectedChampionId(event.target.value)}
+                    className="min-h-11 min-w-0 rounded-xl border border-slate-700 bg-slate-950 px-3 text-xs text-white sm:max-w-52"
+                  >
+                    {standings.map((standing) => (
+                      <option key={standing.player.id} value={standing.player.id}>
+                        {standing.player.name} • {formatScore(standing.totalMonthlyScore)} خاڵ
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => onCrownMonthlyChampion(selectedMonthKey, selectedChampionId)}
+                    disabled={!selectedChampionId || (isManualAward && selectedChampionId === champion?.player.id)}
+                    className="min-h-11 w-full rounded-xl border border-amber-300/50 bg-amber-300 px-3 py-2 text-xs font-black text-slate-950 shadow-lg shadow-amber-500/10 transition hover:bg-amber-200 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+                  >
+                    {manualAward ? 'نوێکردنەوەی براوە' : 'تاجدانانی باشترین یاریزانی مانگ'}
+                  </button>
+                </div>
               )}
             </div>
           </div>
