@@ -35,13 +35,13 @@ function getClient() {
 function parseSignup(value: {
   round_id: string;
   player_id: string;
-  response: WeeklyAvailabilityResponse;
+  response: WeeklyAvailabilityResponse | 'maybe';
   updated_at: string;
 }): WeeklyAvailabilitySignup {
   return {
     roundId: value.round_id,
     playerId: value.player_id,
-    response: value.response,
+    response: value.response === 'maybe' ? 'not_coming' : value.response,
     updatedAt: value.updated_at,
   };
 }
@@ -130,7 +130,7 @@ function parseFallbackSignup(value: unknown): WeeklyAvailabilitySubmission {
     || !('updatedAt' in signupValue)
     || typeof signupValue.roundId !== 'string'
     || typeof signupValue.playerId !== 'string'
-    || (signupValue.response !== 'coming' && signupValue.response !== 'maybe' && signupValue.response !== 'not_coming')
+    || (signupValue.response !== 'coming' && signupValue.response !== 'not_coming')
     || typeof signupValue.updatedAt !== 'string'
   ) {
     throw new Error('وەڵامی بەشداری پاشەکەوت نەکرا؛ داتای cloud دروست نییە.');

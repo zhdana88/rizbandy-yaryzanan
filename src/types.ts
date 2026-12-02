@@ -172,13 +172,15 @@ export interface LineupMatchState {
   teamB: TeamLineup;
 }
 
-export type WeeklyAvailabilityResponse = 'coming' | 'maybe' | 'not_coming';
+export type WeeklyAvailabilityResponse = 'coming' | 'not_coming';
 export type WeeklyAvailabilityRoundStatus = 'open' | 'closed' | 'archived';
 
 export interface WeeklyAvailabilityRound {
   id: string;
   matchDateTime: string;
   deadline: string;
+  votingDurationHours?: number;
+  votingCloseTime?: string;
   targetSquadSize: number;
   status: WeeklyAvailabilityRoundStatus;
   selectedPlayerIds: string[];

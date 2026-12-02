@@ -194,35 +194,35 @@ when its optional signup-table migration is absent.
 
 ## Weekly match availability and squad selection
 
-The **بەشداری یاری** view lets an admin publish a weekly round by choosing a
-kickoff time and a voting close time. The app assigns the next upcoming Saturday
-as the match day, then shows the computed local date and deadline before saving.
-If the selected deadline has passed, the round is saved as closed. Admins can
-also edit the selected round's times and player target, then explicitly save the
-changes. A Kurdish Messenger invitation includes a shareable
-`?availability=<round-id>` link. Players choose their roster identity and
-respond as coming, maybe, or not coming. Responses are validated against the
-shared player roster and deadline in PostgreSQL, protected by a persistent
-browser token plus per-round player/device uniqueness, and broadcast through
-Supabase Realtime. Device tokens are stored in a private table; only player
-responses are publicly readable.
+The **بەشداری یاری** view focuses on one upcoming Tuesday round, normally
+scheduled for 10–11 PM local time. Admins set the voting duration (six hours by
+default); voting closes automatically at the earlier of the duration limit or
+kickoff. A Kurdish Messenger invitation includes a shareable
+`?availability=<round-id>` link. Players can search the roster, see player
+photos, and choose only “من دێم” or “نایەم”. The attendee lists are numbered by
+the timestamp of each player's current response. Responses are
+validated against the shared player roster and deadline in PostgreSQL,
+protected by a persistent browser token plus per-round player/device
+uniqueness, and broadcast through Supabase Realtime. Device tokens are stored
+in a private table; only player responses are publicly readable.
 
 Admins can correct a response, reopen/close a round, select a balanced squad,
 review recent participation/rest suggestions and position coverage, explicitly
-save the final player list, and copy its announcement. The **بینینی لیستی
+save the final player list, and copy its announcement. After a round closes,
+they can reset the list to create a fresh Tuesday round; previous rounds remain
+archived. The **بینینی لیستی
 کۆتایی** action jumps to confirmed players, reserves/waiting players, and the
 round's match/voting status. Applying an even list of 12–20 players creates the
 existing 6v6 lineup with its configured substitutes and saves it through the
-normal lineup/cloud state path. Past rounds and responses remain available as
-the attendance archive. Guests default to the latest open round; when no round
-is open they can view a closed round's saved list without voting. If the list
-is empty or previous rounds have expired, the app creates a future Saturday
-7 PM local match round with a 5 PM deadline; an intentionally closed future
-round remains closed. Admin round changes sync to shared `app_state`, with
-Realtime updates and polling as a fallback.
+normal lineup/cloud state path. Round metadata and final lineups continue to
+sync through shared `app_state`, with Realtime updates and polling as a
+fallback. Guest pages remain interactive while shared state loads and show
+cached or initial data immediately.
 
-The dedicated signup table/RPC is preferred when the weekly migration is
-installed. If it is unavailable (including PostgREST `PGRST205`), the existing
+The dedicated signup table/RPC is preferred when the weekly migrations are
+installed. The binary-vote migration converts legacy “maybe” responses to
+“not coming” and limits new responses to the two available choices. If the
+signup table is unavailable (including PostgREST `PGRST205`), the existing
 `/api/motm` server route stores responses and keyed device-lock hashes in the
 existing shared `app_state` row, so no additional database table or migration
 is needed. Admin reads use that same route when the optional signup table is

@@ -1,7 +1,7 @@
 create table if not exists public.weekly_availability_signups (
   round_id uuid not null,
   player_id text not null,
-  response text not null check (response in ('coming', 'maybe', 'not_coming')),
+  response text not null check (response in ('coming', 'not_coming')),
   updated_at timestamptz not null default now(),
   primary key (round_id, player_id)
 );
@@ -53,7 +53,7 @@ begin
     or p_player_id <> btrim(p_player_id)
     or p_player_id ~ '[[:cntrl:]]'
     or p_response is null
-    or p_response not in ('coming', 'maybe', 'not_coming')
+    or p_response not in ('coming', 'not_coming')
     or p_device_token is null
   then
     return jsonb_build_object('ok', false, 'error', 'invalid_input');
@@ -163,7 +163,7 @@ begin
   if p_round_id is null
     or p_player_id is null
     or p_response is null
-    or p_response not in ('coming', 'maybe', 'not_coming')
+    or p_response not in ('coming', 'not_coming')
   then
     raise exception 'invalid_input';
   end if;

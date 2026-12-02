@@ -104,7 +104,15 @@ const ResetSeasonStatsModal = lazy(() => import('./components/ResetSeasonStatsMo
 const AdminLoginModal = lazy(() => import('./components/AdminLoginModal').then(({AdminLoginModal}) => ({default: AdminLoginModal})));
 const FinanceDashboard = lazy(() => import('./components/FinanceDashboard').then(({FinanceDashboard}) => ({default: FinanceDashboard})));
 const LineupBuilder = lazy(() => import('./components/LineupBuilder').then(({LineupBuilder}) => ({default: LineupBuilder})));
-const WeeklyMatchAvailability = lazy(() => import('./components/WeeklyMatchAvailability').then(({WeeklyMatchAvailability}) => ({default: WeeklyMatchAvailability})));
+const loadWeeklyMatchAvailability = () => import('./components/WeeklyMatchAvailability')
+  .then(({WeeklyMatchAvailability}) => ({default: WeeklyMatchAvailability}));
+const WeeklyMatchAvailability = lazy(loadWeeklyMatchAvailability);
+
+if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('availability')) {
+  void loadWeeklyMatchAvailability().catch((error: unknown) => {
+    console.error('[WeeklyAvailability] Failed to preload the shared availability view.', error);
+  });
+}
 
 function getErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error) return error.message;
@@ -354,9 +362,10 @@ export default function App() {
         themeConfig: {...DEFAULT_THEME, ...remoteState.themeConfig},
         availabilityRounds: ensureUpcomingWeeklyAvailabilityRound(remoteState.availabilityRounds),
       };
-      const seededRound = normalizedState.availabilityRounds.length > remoteState.availabilityRounds.length;
+      const roundsNeedSync = JSON.stringify(normalizedState.availabilityRounds)
+        !== JSON.stringify(remoteState.availabilityRounds);
       lastCloudStateKey.current = getCloudStateFingerprint(
-        seededRound
+        roundsNeedSync
           ? {...normalizedState, availabilityRounds: remoteState.availabilityRounds}
           : normalizedState,
       );
@@ -437,9 +446,10 @@ export default function App() {
               ...currentState,
               availabilityRounds: ensureUpcomingWeeklyAvailabilityRound(currentState.availabilityRounds),
             };
-            const seededRound = synchronizedState.availabilityRounds.length > currentState.availabilityRounds.length;
+            const roundsNeedSync = JSON.stringify(synchronizedState.availabilityRounds)
+              !== JSON.stringify(currentState.availabilityRounds);
             lastCloudStateKey.current = getCloudStateFingerprint(
-              seededRound
+              roundsNeedSync
                 ? {...synchronizedState, availabilityRounds: currentState.availabilityRounds}
                 : synchronizedState,
             );
@@ -547,7 +557,7 @@ export default function App() {
     const interval = window.setInterval(() => {
       setAvailabilityRounds((current) => {
         const next = ensureUpcomingWeeklyAvailabilityRound(current);
-        return next.length > current.length ? next : current;
+        return JSON.stringify(next) === JSON.stringify(current) ? current : next;
       });
     }, 60_000);
     return () => window.clearInterval(interval);
@@ -1502,7 +1512,7 @@ export default function App() {
         />
       )}
 
-      {(getSupabaseSetupError() || cloudError || cloudMissing || cloudLoading || authMessage || cloudStatus === 'saving' || !isOnline || (!realtimeConnected && !cloudLoading && !cloudError && Boolean(supabase))) && (
+      {(getSupabaseSetupError() || cloudError || cloudMissing || (activeTab !== 'availability' && cloudLoading) || authMessage || (activeTab !== 'availability' && cloudStatus === 'saving') || !isOnline || (!realtimeConnected && !cloudLoading && !cloudError && Boolean(supabase))) && (
         <div className="mx-auto mt-3 w-full max-w-7xl px-4 sm:px-6 lg:px-8" aria-live="polite">
           <div className={`rounded-xl border px-4 py-3 text-sm ${
             !isOnline || cloudError || getSupabaseSetupError()
@@ -1514,14 +1524,14 @@ export default function App() {
               <p>Reconnecting to live updates…</p>
             )}
             {getSupabaseSetupError() && <p>{getSupabaseSetupError()}</p>}
-            {cloudLoading && <p>Loading the latest shared data…</p>}
+            {activeTab !== 'availability' && cloudLoading && <p>Loading the latest shared data…</p>}
             {cloudMissing && (
               <p>
                 Shared data has not been initialized yet.
                 {isAdmin ? ' The current local data will be published when admin access is ready.' : ' The admin must sign in once to publish the app data.'}
               </p>
             )}
-            {cloudStatus === 'saving' && <p>Saving shared changes…</p>}
+            {activeTab !== 'availability' && cloudStatus === 'saving' && <p>Saving shared changes…</p>}
             {cloudError && <p>{cloudError}</p>}
             {cloudMissing && cloudError && isAdmin && (
               <button
@@ -1548,7 +1558,6 @@ export default function App() {
             ? 'max-w-3xl py-2 sm:py-3'
             : 'max-w-7xl lg:px-8 py-4 sm:py-6'
         }`}
-        inert={cloudLoading}
       >
         {!isGuestAvailabilityView && (
           <HomeVisualHub
@@ -1633,7 +1642,12 @@ export default function App() {
               />
             </Suspense>
         ) : activeTab === 'availability' ? (
-          <Suspense fallback={<p className="p-4 text-sm text-slate-500" role="status">Loading weekly match availability…</p>}>
+          <Suspense fallback={
+            <section dir="rtl" className="my-5 rounded-3xl border border-emerald-200 bg-white p-5 shadow-sm" aria-busy="true">
+              <h2 className="text-base font-black text-slate-900">وەڵامی بەشداری خۆت</h2>
+              <p className="mt-2 text-xs text-slate-500">فۆڕمی بەشداری ئامادە دەکرێت...</p>
+            </section>
+          }>
             <WeeklyMatchAvailability
               isAdmin={isAdmin}
               autoFocusGuest={isGuestAvailabilityView}

@@ -5,7 +5,7 @@ import {
   CheckCircle2,
   Clipboard,
   Clock3,
-  HelpCircle,
+  Search,
   RotateCcw,
   ShieldCheck,
   Users,
@@ -22,7 +22,6 @@ import type {
 } from '../types';
 import {PlayerAvatar} from './PlayerAvatar';
 import {
-  createDefaultWeeklyAvailabilityRound,
   createWeeklyAvailabilitySchedule,
   createWeeklyAvailabilityScheduleForMatchDate,
   AVAILABILITY_ROLE_LABELS,
@@ -54,13 +53,11 @@ interface WeeklyMatchAvailabilityProps {
 
 const RESPONSE_LABELS: Record<WeeklyAvailabilityResponse, string> = {
   coming: 'دێم',
-  maybe: 'ڕەنگە بێم',
   not_coming: 'نایەم',
 };
 
 const RESPONSE_STYLES: Record<WeeklyAvailabilityResponse, string> = {
   coming: 'border-emerald-400 bg-emerald-50 text-emerald-900',
-  maybe: 'border-amber-400 bg-amber-50 text-amber-900',
   not_coming: 'border-rose-300 bg-rose-50 text-rose-900',
 };
 
@@ -70,10 +67,6 @@ const REQUIRED_ROLES: Record<string, number> = {
   midfield: 4,
   forward: 2,
 };
-
-function toLocalTimeValue(value: Date): string {
-  return `${String(value.getHours()).padStart(2, '0')}:${String(value.getMinutes()).padStart(2, '0')}`;
-}
 
 function formatCountdown(milliseconds: number): string {
   const seconds = Math.max(0, Math.floor(milliseconds / 1000));
@@ -93,7 +86,20 @@ function formatLocalDateTime(value: string): string {
   return `${formatLiveKurdishFullDate(date)} • ${new Intl.DateTimeFormat('ku', {
     hour: '2-digit',
     minute: '2-digit',
+    hourCycle: 'h23',
   }).format(date)}`;
+}
+
+function formatMatchTimeRange(value: string): string {
+  const start = new Date(value);
+  if (!Number.isFinite(start.getTime())) return 'بەروار دیاری نەکراوە';
+  const end = new Date(start.getTime() + 60 * 60 * 1000);
+  const timeFormatter = new Intl.DateTimeFormat('ku', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
+  return `${formatLiveKurdishFullDate(start)} • ${timeFormatter.format(start)}–${timeFormatter.format(end)}`;
 }
 
 async function copyText(value: string): Promise<void> {
@@ -157,12 +163,10 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
   const linkedRound = sharedRoundId
     ? sortedRounds.find((round) => round.id === sharedRoundId)
     : undefined;
-  const selectedRound = isAdmin
-    ? requestedRound ?? latestOpenRound ?? sortedRounds[0]
-    : requestedRound ?? linkedRound ?? latestOpenRound ?? sortedRounds[0];
-  const selectableRounds = isAdmin
-    ? sortedRounds
-    : sortedRounds;
+  const upcomingRound = [...sortedRounds]
+    .filter((round) => round.status !== 'archived' && Date.parse(round.matchDateTime) >= Date.now())
+    .sort((a, b) => a.matchDateTime.localeCompare(b.matchDateTime))[0];
+  const selectedRound = requestedRound ?? linkedRound ?? latestOpenRound ?? upcomingRound ?? sortedRounds[0];
   const [signups, setSignups] = useState<WeeklyAvailabilitySignup[]>([]);
   const [signupsLoading, setSignupsLoading] = useState(false);
   const [loadedRoundId, setLoadedRoundId] = useState('');
@@ -174,18 +178,22 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
   const [savingAdminResponseKey, setSavingAdminResponseKey] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isCopying, setIsCopying] = useState(false);
+  const [isPlayerPickerOpen, setIsPlayerPickerOpen] = useState(false);
+  const [playerSearch, setPlayerSearch] = useState('');
   const [announcementStatus, setAnnouncementStatus] = useState('');
-  const [newMatchTime, setNewMatchTime] = useState(() => (
-    toLocalTimeValue(new Date(createDefaultWeeklyAvailabilityRound().matchDateTime))
-  ));
-  const [newClosingTime, setNewClosingTime] = useState(() => (
-    toLocalTimeValue(new Date(createDefaultWeeklyAvailabilityRound().deadline))
-  ));
-  const newRoundSchedule = createWeeklyAvailabilitySchedule(new Date(now), newMatchTime, newClosingTime);
+  const [newVotingWindowMode, setNewVotingWindowMode] = useState<'duration' | 'clock'>('duration');
+  const [newVotingDurationHours, setNewVotingDurationHours] = useState(6);
+  const [newVotingCloseTime, setNewVotingCloseTime] = useState('23:00');
+  const newRoundSchedule = createWeeklyAvailabilitySchedule(
+    new Date(now),
+    newVotingDurationHours,
+    newVotingWindowMode === 'clock' ? newVotingCloseTime : undefined,
+  );
   const [newTargetSize, setNewTargetSize] = useState(14);
   const [editedTargetSize, setEditedTargetSize] = useState(14);
-  const [editedMatchTime, setEditedMatchTime] = useState('');
-  const [editedClosingTime, setEditedClosingTime] = useState('');
+  const [editedVotingWindowMode, setEditedVotingWindowMode] = useState<'duration' | 'clock'>('duration');
+  const [editedVotingDurationHours, setEditedVotingDurationHours] = useState(6);
+  const [editedVotingCloseTime, setEditedVotingCloseTime] = useState('23:00');
   const availabilitySectionRef = useRef<HTMLElement | null>(null);
   const votingFormRef = useRef<HTMLElement | null>(null);
   const finalListRef = useRef<HTMLDivElement | null>(null);
@@ -194,12 +202,11 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
   const playerMap = useMemo(() => new Map(players.map((player) => [player.id, player])), [players]);
   const rawPlayerMap = useMemo(() => new Map(rawPlayers.map((player) => [player.id, player])), [rawPlayers]);
   const signupByPlayer = useMemo(() => new Map(signups.map((signup) => [signup.playerId, signup])), [signups]);
-  const currentMatchTime = selectedRound ? toLocalTimeValue(new Date(selectedRound.matchDateTime)) : '';
-  const currentClosingTime = selectedRound ? toLocalTimeValue(new Date(selectedRound.deadline)) : '';
   const roundSettingsChanged = Boolean(selectedRound && (
     editedTargetSize !== selectedRound.targetSquadSize
-    || editedMatchTime !== currentMatchTime
-    || editedClosingTime !== currentClosingTime
+    || editedVotingDurationHours !== (selectedRound.votingDurationHours ?? 6)
+    || (editedVotingWindowMode === 'clock' ? editedVotingCloseTime : undefined)
+      !== selectedRound.votingCloseTime
   ));
 
   function mergeSignups(
@@ -229,17 +236,20 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
   useEffect(() => {
     setSelectedPlayerId(selectedRound ? getDevicePlayerLock(selectedRound.id) || '' : '');
     setResponseChoice('coming');
+    setPlayerSearch('');
+    setIsPlayerPickerOpen(false);
   }, [selectedRound?.id]);
 
   useEffect(() => {
     setEditedTargetSize(selectedRound?.targetSquadSize ?? 14);
-    setEditedMatchTime(selectedRound ? toLocalTimeValue(new Date(selectedRound.matchDateTime)) : '');
-    setEditedClosingTime(selectedRound ? toLocalTimeValue(new Date(selectedRound.deadline)) : '');
+    setEditedVotingDurationHours(selectedRound?.votingDurationHours ?? 6);
+    setEditedVotingWindowMode(selectedRound?.votingCloseTime ? 'clock' : 'duration');
+    setEditedVotingCloseTime(selectedRound?.votingCloseTime ?? '23:00');
   }, [
     selectedRound?.id,
     selectedRound?.targetSquadSize,
-    selectedRound?.matchDateTime,
-    selectedRound?.deadline,
+    selectedRound?.votingDurationHours,
+    selectedRound?.votingCloseTime,
   ]);
 
   useEffect(() => {
@@ -389,7 +399,6 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
   }, [activeStatus, autoFocusGuest, isAdmin, selectedRound?.id]);
   const countdownMs = selectedRound ? Date.parse(selectedRound.deadline) - now : 0;
   const comingSignups = signups.filter((entry) => entry.response === 'coming');
-  const maybeCount = signups.filter((entry) => entry.response === 'maybe').length;
   const notComingCount = signups.filter((entry) => entry.response === 'not_coming').length;
   const selectedIds = selectedRound?.selectedPlayerIds ?? [];
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
@@ -400,6 +409,9 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
   const selectedPlayer = selectedPlayerId ? rawPlayerMap.get(selectedPlayerId) : undefined;
   const isLockedToAnotherPlayer = Boolean(currentDevicePlayer && currentDevicePlayer !== selectedPlayerId);
   const isAlreadySignedUp = Boolean(selectedPlayerId && signupByPlayer.has(selectedPlayerId));
+  const filteredPlayerOptions = rawPlayers.filter((player) => (
+    player.name.toLocaleLowerCase().includes(playerSearch.trim().toLocaleLowerCase())
+  ));
 
   function updateRound(roundId: string, changes: Partial<WeeklyAvailabilityRound>): void {
     if (!isAdmin) return;
@@ -413,6 +425,8 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
           : {}),
         updatedAt,
       }
+      : changes.status === 'open' && round.status === 'open'
+        ? {...round, status: 'archived', updatedAt}
       : round));
   }
 
@@ -431,13 +445,24 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
       setAnnouncementStatus('ژمارەی یاریزانانی پێکهاتە دەبێت لە نێوان ٢ و ٤٠ بێت.');
       return;
     }
-    const schedule = createWeeklyAvailabilityScheduleForMatchDate(
-      selectedRound.matchDateTime,
-      editedMatchTime,
-      editedClosingTime,
-    );
+    if (!Number.isFinite(editedVotingDurationHours)
+      || editedVotingDurationHours < 0.5
+      || editedVotingDurationHours > 72) {
+      setAnnouncementStatus('ماوەی تۆمارکردن دەبێت لە نێوان ٠.٥ و ٧٢ کاتژمێر بێت.');
+      return;
+    }
+    const votingCloseTime = editedVotingWindowMode === 'clock' ? editedVotingCloseTime : undefined;
+    const scheduleChanged = editedVotingDurationHours !== (selectedRound.votingDurationHours ?? 6)
+      || votingCloseTime !== selectedRound.votingCloseTime;
+    const schedule = scheduleChanged
+      ? createWeeklyAvailabilityScheduleForMatchDate(
+        selectedRound.matchDateTime,
+        editedVotingDurationHours,
+        votingCloseTime,
+      )
+      : {matchDateTime: selectedRound.matchDateTime, deadline: selectedRound.deadline};
     if (!schedule) {
-      setAnnouncementStatus('کاتی یاری یان داخستنی وەڵام دروست نییە.');
+      setAnnouncementStatus('ماوەی تۆمارکردن دروست نییە.');
       return;
     }
     const status = selectedRound.status === 'open' && Date.parse(schedule.deadline) <= Date.now()
@@ -446,6 +471,8 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
     updateRound(selectedRound.id, {
       matchDateTime: schedule.matchDateTime,
       deadline: schedule.deadline,
+      votingDurationHours: editedVotingDurationHours,
+      votingCloseTime,
       status,
       targetSquadSize: editedTargetSize,
       selectedPlayerIds: selectedRound.selectedPlayerIds.slice(0, editedTargetSize),
@@ -456,9 +483,10 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
   function handleCreateRound(event: React.FormEvent): void {
     event.preventDefault();
     if (!isAdmin) return;
-    const schedule = createWeeklyAvailabilitySchedule(new Date(), newMatchTime, newClosingTime);
+    const votingCloseTime = newVotingWindowMode === 'clock' ? newVotingCloseTime : undefined;
+    const schedule = createWeeklyAvailabilitySchedule(new Date(), newVotingDurationHours, votingCloseTime);
     if (!schedule || !Number.isInteger(newTargetSize) || newTargetSize < 2 || newTargetSize > 40) {
-      setAnnouncementStatus('کاتی یاری، کاتی داخستن یان ژمارەی یاریزانانی پێکهاتە دروست نییە.');
+      setAnnouncementStatus('ماوەی تۆمارکردن یان ژمارەی یاریزانانی پێکهاتە دروست نییە.');
       return;
     }
     const deadlinePassed = Date.parse(schedule.deadline) <= Date.now();
@@ -467,17 +495,26 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
       id: crypto.randomUUID(),
       matchDateTime: schedule.matchDateTime,
       deadline: schedule.deadline,
+      votingDurationHours: newVotingDurationHours,
+      votingCloseTime,
       targetSquadSize: newTargetSize,
       status: deadlinePassed ? 'closed' : 'open',
       selectedPlayerIds: [],
       createdAt: nowIso,
       updatedAt: nowIso,
     };
-    onRoundsChange([...rounds, round]);
+    onRoundsChange([
+      ...rounds.map((previous) => ({
+        ...previous,
+        status: 'archived' as const,
+        updatedAt: nowIso,
+      })),
+      round,
+    ]);
     setSelectedRoundId(round.id);
     setAnnouncementStatus(deadlinePassed
-      ? 'خولەکە پاشەکەوت کرا؛ کاتی داخستنی هەڵبژێردراو تێپەڕیوە، بۆیە وەڵامدانەوە داخراوە.'
-      : 'خولی نوێ پاشەکەوت کرا و تۆمارکردن کراوە.');
+      ? 'لیستی نوێ پاشەکەوت کرا؛ کاتی تۆمارکردن بەسەرچووە و داخراوە.'
+      : 'لیستی نوێی سێشەممە پاشەکەوت کرا و تۆمارکردن کراوە.');
   }
 
   function toggleSelectedPlayer(playerId: string): void {
@@ -611,9 +648,9 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
     link.searchParams.set('availability', selectedRound.id);
     const message = [
       '⚽ تۆمارکردنی بەشداری یاریی هەفتەی داهاتوو',
-      `کاتی یاری: ${formatLocalDateTime(selectedRound.matchDateTime)}`,
+      `کاتی یاری: ${formatMatchTimeRange(selectedRound.matchDateTime)}`,
       `کۆتایی تۆمارکردن: ${formatLocalDateTime(selectedRound.deadline)}`,
-      'تکایە لینکەکە بکەرەوە، ناوی خۆت هەڵبژێرە و «من دێم» یان وەڵامی گونجاو دیاری بکە:',
+      'تکایە لینکەکە بکەرەوە، ناوی خۆت هەڵبژێرە و «من دێم» یان «نایەم» دیاری بکە:',
       link.toString(),
     ].join('\n');
     setIsCopying(true);
@@ -635,7 +672,7 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
     const selectedNames = names(selectedIds);
     const reserveNames = names(reserveComing.map((entry) => entry.playerId));
     const message = [
-      `📋 لیستی یاریزانانی یاری — ${formatLocalDateTime(selectedRound.matchDateTime)}`,
+      `📋 لیستی یاریزانانی یاری — ${formatMatchTimeRange(selectedRound.matchDateTime)}`,
       `یاریزانی هەڵبژێردراو (${selectedNames.length}/${selectedRound.targetSquadSize}):`,
       selectedNames.length ? selectedNames.map((name, index) => `${index + 1}. ${name}`).join('\n') : 'هێشتا یاریزان دیاری نەکراوە.',
       `یەدەگ / چاوەڕوان (${reserveNames.length}):`,
@@ -706,9 +743,10 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
     && selectedRound.targetSquadSize % 2 === 0,
   );
   const playerSortedAttendees = [...comingSignups].sort((a, b) => (
-    (playerMap.get(b.playerId)?.fairScore ?? 0) - (playerMap.get(a.playerId)?.fairScore ?? 0)
-    || (playerMap.get(a.playerId)?.rank ?? 9999) - (playerMap.get(b.playerId)?.rank ?? 9999)
+    Date.parse(a.updatedAt) - Date.parse(b.updatedAt)
+    || (playerMap.get(a.playerId)?.name ?? '').localeCompare(playerMap.get(b.playerId)?.name ?? '')
   ));
+  const attendeeRank = new Map(playerSortedAttendees.map((entry, index) => [entry.playerId, index + 1]));
   const hasSquadSelection = selectedIds.length > 0;
   const guestSquadAttendees = playerSortedAttendees.filter((entry) => selectedSet.has(entry.playerId));
   const guestWaitingAttendees = hasSquadSelection
@@ -722,6 +760,9 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
     if (!player) return null;
     return (
       <article key={player.id} className="flex min-w-0 items-center gap-3 rounded-xl border border-slate-200 bg-white p-3">
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-black text-slate-700">
+          {attendeeRank.get(player.id)}
+        </span>
         <PlayerAvatar name={player.name} src={player.avatar} size={40} className="h-10 w-10 shrink-0 rounded-full bg-slate-200 text-sm font-black text-slate-700" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-black text-slate-900">{player.name}</p>
@@ -759,10 +800,13 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
                 {activeStatus === 'open' ? <Check className="h-3 w-3" /> : <X className="h-3 w-3" />}
                 {activeStatus === 'open' ? 'تۆمارکردن کراوە' : 'تۆمارکردن داخراوە'}
               </span>
-              <p className="mt-2 text-xs font-bold">{formatLocalDateTime(selectedRound.matchDateTime)}</p>
+              <p className="mt-2 text-xs font-bold">{formatMatchTimeRange(selectedRound.matchDateTime)}</p>
               <p className="mt-1 flex items-center gap-1 text-[11px] text-slate-300">
                 <Clock3 className="h-3 w-3" />
                 {activeStatus === 'open' ? formatCountdown(countdownMs) : 'کات تەواو بووە'}
+              </p>
+              <p className="mt-1 text-[10px] text-slate-300">
+                کۆتایی تۆمارکردن: {formatLocalDateTime(selectedRound.deadline)}
               </p>
             </div>
           )}
@@ -771,9 +815,6 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <span className="rounded-xl border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs font-bold">
               دێم · هاتوو: {comingSignups.length}
-            </span>
-            <span className="rounded-xl border border-amber-300/30 bg-amber-300/10 px-3 py-2 text-xs font-bold">
-              ڕەنگە بێم: {maybeCount}
             </span>
             <span className="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-bold">
               نایەم: {notComingCount}
@@ -810,33 +851,53 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
         )}
       </header>
 
-      {isAdmin && (
+      {isAdmin && (!selectedRound || activeStatus !== 'open') && (
         <form onSubmit={handleCreateRound} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="mb-3 flex items-center gap-2">
-            <CalendarClock className="h-4 w-4 text-emerald-700" />
-            <h3 className="text-sm font-black text-slate-900">کردنەوەی خولی نوێی بەشداری</h3>
+            <RotateCcw className="h-4 w-4 text-emerald-700" />
+            <h3 className="text-sm font-black text-slate-900">نوێکردنەوە / سفرکردنەوەی لیست</h3>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-4">
+            <div className="rounded-xl border border-emerald-100 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-900">
+              یاریی سێشەممە: ١٠:٠٠ تا ١١:٠٠ی شەو
+            </div>
             <label className="text-xs font-bold text-slate-600">
-              کاتی دەستپێکی یاری
-              <input
-                type="time"
-                value={newMatchTime}
-                onChange={(event) => setNewMatchTime(event.target.value)}
-                required
+              شێوازی دیاریکردنی کۆتایی
+              <select
+                value={newVotingWindowMode}
+                onChange={(event) => setNewVotingWindowMode(event.target.value as 'duration' | 'clock')}
                 className="mt-1 min-h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
-              />
+              >
+                <option value="duration">ماوەی کاتژمێری</option>
+                <option value="clock">کاتی دیاریکراو</option>
+              </select>
             </label>
-            <label className="text-xs font-bold text-slate-600">
-              کاتی داخستنی وەڵامدانەوە
-              <input
-                type="time"
-                value={newClosingTime}
-                onChange={(event) => setNewClosingTime(event.target.value)}
-                required
-                className="mt-1 min-h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
-              />
-            </label>
+            {newVotingWindowMode === 'duration' ? (
+              <label className="text-xs font-bold text-slate-600">
+                ماوەی تۆمارکردن (کاتژمێر)
+                <input
+                  type="number"
+                  min={0.5}
+                  max={72}
+                  step={0.5}
+                  value={newVotingDurationHours}
+                  onChange={(event) => setNewVotingDurationHours(Number(event.target.value))}
+                  required
+                  className="mt-1 min-h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                />
+              </label>
+            ) : (
+              <label className="text-xs font-bold text-slate-600">
+                کاتی کۆتایی تۆمارکردن
+                <input
+                  type="time"
+                  value={newVotingCloseTime}
+                  onChange={(event) => setNewVotingCloseTime(event.target.value)}
+                  required
+                  className="mt-1 min-h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                />
+              </label>
+            )}
             <label className="text-xs font-bold text-slate-600">
               ژمارەی یاریزانانی پێکهاتە
               <input
@@ -854,94 +915,101 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
                 type="submit"
                 className="min-h-10 w-full rounded-xl bg-emerald-700 px-4 py-2 text-xs font-black text-white hover:bg-emerald-800"
               >
-                پاشەکەوتکردن و دروستکردنی خول
+                نوێکردنەوەی لیستی سێشەممە
               </button>
             </div>
           </div>
           <p className="mt-2 text-[10px] leading-5 text-slate-500">
-            بەرواری یاری بە شەممەی داهاتوو دیاری دەکرێت. کاتی یاری و داخستنی وەڵام هەڵبژێرە؛ ئەگەر کاتی داخستن تێپەڕیبوو، خولەکە بە داخراوی پاشەکەوت دەبێت.
+            خولی نوێ بۆ نزیکترین سێشەممە دروست دەبێت. بە کاتی دیاریکراو، کاتەکەی ئەمڕۆ ئەگەر تێپەڕیبوو بۆ ڕۆژی دواتر دانرێت؛ لە ١١:٠٠ی شەوی سێشەممە درەنگتر نابێت.
           </p>
           {newRoundSchedule && (
             <p className="mt-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[10px] font-bold leading-5 text-slate-700">
-              یاری: {formatLocalDateTime(newRoundSchedule.matchDateTime)} • کۆتایی وەڵامدانەوە: {formatLocalDateTime(newRoundSchedule.deadline)}
+              یاری: {formatMatchTimeRange(newRoundSchedule.matchDateTime)} • کۆتایی وەڵامدانەوە: {formatLocalDateTime(newRoundSchedule.deadline)}
               {Date.parse(newRoundSchedule.deadline) <= now && <span className="text-rose-700"> • کاتی تۆمارکردن تێپەڕیوە</span>}
             </p>
           )}
         </form>
       )}
 
-      {selectableRounds.length > 0 && (isAdmin || selectableRounds.length > 1) && (
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="text-xs font-bold text-slate-600" htmlFor="availability-round-select">خولی بەردەست:</label>
-          <select
-            id="availability-round-select"
-            value={selectedRound?.id ?? ''}
-            onChange={(event) => setSelectedRoundId(event.target.value)}
-            className="min-h-10 min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 sm:flex-none"
+      {isAdmin && selectedRound && (
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3">
+          <button
+            type="button"
+            onClick={() => {
+              if (activeStatus === 'open') {
+                updateRound(selectedRound.id, {status: 'closed'});
+              } else {
+                const schedule = createWeeklyAvailabilityScheduleForMatchDate(
+                  selectedRound.matchDateTime,
+                  selectedRound.votingDurationHours ?? 6,
+                  selectedRound.votingCloseTime,
+                  new Date(now),
+                );
+                if (!schedule || Date.parse(schedule.deadline) <= now) {
+                  setAnnouncementStatus('کاتی دیاریکراو تێپەڕیوە؛ تکایە کاتێکی نوێ دیاری بکە.');
+                  return;
+                }
+                updateRound(selectedRound.id, {
+                  status: 'open',
+                  deadline: schedule.deadline,
+                });
+              }
+            }}
+            className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 text-xs font-black text-amber-900 hover:bg-amber-100"
           >
-            {selectableRounds.map((round) => (
-              <option key={round.id} value={round.id}>
-                {formatLocalDateTime(round.matchDateTime)} — {
-                  getEffectiveAvailabilityStatus(round) === 'open' ? 'کراوە' : 'داخراو'
-                }
-              </option>
-            ))}
-          </select>
-          {isAdmin && selectedRound && (
-            <button
-              type="button"
-              onClick={() => {
-                if (activeStatus === 'open') {
-                  updateRound(selectedRound.id, {status: 'closed'});
-                } else {
-                  const deadline = Date.parse(selectedRound.deadline) > now
-                    ? selectedRound.deadline
-                    : new Date(now + 24 * 60 * 60 * 1000).toISOString();
-                  updateRound(selectedRound.id, {status: 'open', deadline});
-                }
-              }}
-              className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 text-xs font-black text-amber-900 hover:bg-amber-100"
+            <RotateCcw className="h-3.5 w-3.5" />
+            {activeStatus === 'open'
+              ? 'داخستنی بەدەست'
+              : 'کردنەوەی تۆمارکردن'}
+          </button>
+          <label className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-600">
+            شێوازی کۆتایی
+            <select
+              value={editedVotingWindowMode}
+              onChange={(event) => setEditedVotingWindowMode(event.target.value as 'duration' | 'clock')}
+              className="max-w-36 border-0 bg-transparent text-xs font-black text-slate-900 outline-none"
             >
-              <RotateCcw className="h-3.5 w-3.5" />
-              {activeStatus === 'open' ? 'داخستنی بەدەست' : 'کردنەوەیەوە بۆ ٢٤ کاتژمێر'}
-            </button>
-          )}
-          {isAdmin && selectedRound && (
+              <option value="duration">بە ماوە</option>
+              <option value="clock">بە کات</option>
+            </select>
+          </label>
+          {editedVotingWindowMode === 'duration' ? (
             <label className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-600">
-              کاتی یاری
-              <input
-                type="time"
-                value={editedMatchTime}
-                onChange={(event) => setEditedMatchTime(event.target.value)}
-                className="min-h-8 rounded-lg border border-slate-200 px-2 text-sm text-slate-900"
-              />
-            </label>
-          )}
-          {isAdmin && selectedRound && (
-            <label className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-600">
-              کاتی داخستنی وەڵام
-              <input
-                type="time"
-                value={editedClosingTime}
-                onChange={(event) => setEditedClosingTime(event.target.value)}
-                className="min-h-8 rounded-lg border border-slate-200 px-2 text-sm text-slate-900"
-              />
-            </label>
-          )}
-          {isAdmin && selectedRound && (
-            <label className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-600">
-              ژمارەی یاریزانانی پێکهاتە
+              ماوە
               <input
                 type="number"
-                min={2}
-                max={40}
-                value={editedTargetSize}
-                onChange={(event) => setEditedTargetSize(Number(event.target.value))}
+                min={0.5}
+                max={72}
+                step={0.5}
+                value={editedVotingDurationHours}
+                onChange={(event) => setEditedVotingDurationHours(Number(event.target.value))}
                 className="w-16 border-0 bg-transparent text-center text-sm font-black text-slate-900 outline-none"
+              />
+              کاتژمێر
+            </label>
+          ) : (
+            <label className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-600">
+              کاتی کۆتایی
+              <input
+                type="time"
+                value={editedVotingCloseTime}
+                onChange={(event) => setEditedVotingCloseTime(event.target.value)}
+                className="w-24 rounded-md border border-slate-200 bg-white px-2 py-1 text-sm font-black text-slate-900"
               />
             </label>
           )}
-          {isAdmin && selectedRound && roundSettingsChanged && (
+          <label className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-600">
+            ژمارەی یاریزانانی پێکهاتە
+            <input
+              type="number"
+              min={2}
+              max={40}
+              value={editedTargetSize}
+              onChange={(event) => setEditedTargetSize(Number(event.target.value))}
+              className="w-16 border-0 bg-transparent text-center text-sm font-black text-slate-900 outline-none"
+            />
+          </label>
+          {roundSettingsChanged && (
             <button
               type="button"
               onClick={saveRoundSettings}
@@ -984,30 +1052,78 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
                 </div>
               </div>
               <div className="space-y-4 p-4 sm:p-5">
-                <label className="text-xs font-bold text-slate-600">
-                  <span className="mb-1.5 block">ناوی خۆت هەڵبژێرە</span>
-                  <select
-                    value={selectedPlayerId}
-                    onChange={(event) => {
-                      setSelectedPlayerId(event.target.value);
-                      const previousResponse = signupByPlayer.get(event.target.value)?.response;
-                      if (previousResponse) setResponseChoice(previousResponse);
-                    }}
-                    className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 shadow-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-200"
-                  >
-                    <option value="">یاریزان هەڵبژێرە...</option>
-                    {rawPlayers.map((player) => (
-                      <option key={player.id} value={player.id}>{player.name}</option>
-                    ))}
-                  </select>
-                </label>
+                <div className="text-xs font-bold text-slate-600">
+                  <label htmlFor="availability-player-search" className="mb-1.5 block">ناوی خۆت هەڵبژێرە</label>
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      id="availability-player-search"
+                      type="search"
+                      role="combobox"
+                      aria-expanded={isPlayerPickerOpen}
+                      aria-controls="availability-player-options"
+                      aria-autocomplete="list"
+                      autoComplete="off"
+                      value={isPlayerPickerOpen ? playerSearch : selectedPlayer?.name ?? ''}
+                      onFocus={() => {
+                        setPlayerSearch('');
+                        setIsPlayerPickerOpen(true);
+                      }}
+                      onChange={(event) => {
+                        setPlayerSearch(event.target.value);
+                        setIsPlayerPickerOpen(true);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape') setIsPlayerPickerOpen(false);
+                      }}
+                      placeholder="ناوت بگەڕێ..."
+                      className="min-h-12 w-full rounded-xl border border-slate-300 bg-white py-3 pl-3 pr-10 text-sm text-slate-900 shadow-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-200"
+                    />
+                    {isPlayerPickerOpen && (
+                      <div
+                        id="availability-player-options"
+                        role="listbox"
+                        className="absolute inset-x-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xl"
+                      >
+                        {filteredPlayerOptions.length > 0 ? filteredPlayerOptions.map((player) => {
+                          const lockedToOtherPlayer = Boolean(currentDevicePlayer && currentDevicePlayer !== player.id);
+                          return (
+                            <button
+                              key={player.id}
+                              type="button"
+                              role="option"
+                              aria-selected={selectedPlayerId === player.id}
+                              disabled={lockedToOtherPlayer}
+                              onClick={() => {
+                                setSelectedPlayerId(player.id);
+                                setPlayerSearch(player.name);
+                                setIsPlayerPickerOpen(false);
+                                const previousResponse = signupByPlayer.get(player.id)?.response;
+                                setResponseChoice(previousResponse ?? 'coming');
+                              }}
+                              className="flex min-h-12 w-full items-center gap-3 rounded-lg px-2.5 py-2 text-right hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-45"
+                            >
+                              <PlayerAvatar name={player.name} src={player.avatar} size={36} className="h-9 w-9 shrink-0 rounded-full bg-slate-200 text-xs font-black text-slate-700" />
+                              <span className="min-w-0 flex-1 truncate text-sm font-black text-slate-900">{player.name}</span>
+                              <span className="text-[10px] font-bold text-slate-500">
+                                {AVAILABILITY_ROLE_LABELS[player.position || 'unknown']}
+                              </span>
+                            </button>
+                          );
+                        }) : (
+                          <p className="p-3 text-center text-xs font-bold text-slate-500">یاریزانێک بەو ناوە نەدۆزرایەوە.</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
                 <div>
                   <div className="mb-2 flex items-center gap-2">
                     <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-xs font-black text-slate-700">٢</span>
                     <span className="text-xs font-black text-slate-800">وەڵامی بەشداری</span>
                   </div>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  {(['coming', 'maybe', 'not_coming'] as const).map((response) => (
+                  <div className="grid grid-cols-2 gap-2">
+                  {(['coming', 'not_coming'] as const).map((response) => (
                     <button
                       key={response}
                       type="button"
@@ -1019,7 +1135,7 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
                           : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                       }`}
                     >
-                      {response === 'coming' ? <CheckCircle2 className="h-5 w-5" /> : response === 'maybe' ? <HelpCircle className="h-5 w-5" /> : <XCircle className="h-5 w-5" />}
+                      {response === 'coming' ? <CheckCircle2 className="h-5 w-5" /> : <XCircle className="h-5 w-5" />}
                       {response === 'coming' ? 'من دێم' : RESPONSE_LABELS[response]}
                     </button>
                   ))}
@@ -1092,8 +1208,8 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
 
               {isAdmin ? (
                 <div className="mt-3 space-y-2">
-                  {signupsLoading && <p className="text-xs text-slate-500">وەڵامەکان دەخوێندرێنەوە...</p>}
-                  {playerSortedAttendees.length === 0 && !signupsLoading && (
+                  {signupsLoading && <p className="text-xs text-slate-500">داتای نوێ دەخوێندرێتەوە؛ لیستی پێشووش بەردەستە.</p>}
+                  {playerSortedAttendees.length === 0 && (
                     <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">هێشتا کەسێک «من دێم»ی دیاری نەکردووە.</p>
                   )}
                   {playerSortedAttendees.map((entry) => {
@@ -1111,6 +1227,9 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
                         selected ? 'border-emerald-300 bg-emerald-50/60' : 'border-slate-200 bg-white'
                       }`}>
                         <div className="flex flex-wrap items-center gap-2">
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-black text-slate-700">
+                            {attendeeRank.get(player.id)}
+                          </span>
                           <PlayerAvatar name={player.name} src={player.avatar} size={40} className="h-10 w-10 rounded-full bg-slate-200 text-sm font-black text-slate-700" />
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -1172,7 +1291,6 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
                 </div>
               ) : (
                 <div className="mt-4 space-y-4">
-                  {signupsLoading && <p className="text-xs text-slate-500">وەڵامەکان دەخوێندرێنەوە...</p>}
                   {hasSquadSelection ? (
                     <section className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-3">
                       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -1218,7 +1336,7 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
                     </div>
                     {guestWaitingAttendees.length === 0 && (
                       <p className="rounded-xl bg-white/80 p-3 text-xs font-bold text-slate-600">
-                        {signupsLoading ? '...' : 'هێشتا کەسێک «من دێم»ی دیاری نەکردووە.'}
+                        هێشتا کەسێک «من دێم»ی دیاری نەکردووە.
                       </p>
                     )}
                   </section>
@@ -1256,40 +1374,34 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
                     <p className="mt-1 text-[9px] text-amber-700">{hasSquadSelection ? 'لە هاتووان' : 'هاتووی چاوەڕوان'}</p>
                   </div>
                 </div>
-                {signupsLoading && !isAdmin && !hasSquadSelection ? (
-                  <p className="mt-3 rounded-xl bg-slate-50 p-3 text-xs font-bold text-slate-500">ژمارەی پۆستی هاتووان دەخوێندرێتەوە...</p>
-                ) : (
-                  <>
-                    <p className="mt-3 text-[10px] font-bold text-slate-500">
-                      {hasSquadSelection ? 'ژمارەی هاتووانی پێکهاتە بەرامبەر بە کەمترین پێویستی هەر پۆست' : 'دابەشبوونی پۆستی هاتووان بۆ هاوسەنگکردنی پێکهاتە'}
-                    </p>
-                    <div className="mt-2 grid grid-cols-2 gap-2">
-                      {Object.entries(AVAILABILITY_ROLE_LABELS).filter(([role]) => role !== 'unknown').map(([role, label]) => {
-                        const count = hasSquadSelection || isAdmin
-                          ? positionCounts[role] || 0
-                          : attendancePositionCounts[role] || 0;
-                        const remaining = Math.max(0, REQUIRED_ROLES[role] - count);
-                        return (
-                          <div key={role} className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2.5">
-                            <div className="flex items-center justify-between gap-1">
-                              <span className="text-[10px] font-bold text-slate-700">{label}</span>
-                              <span className={`text-[10px] font-black ${remaining ? 'text-rose-700' : 'text-emerald-700'}`}>
-                                {count} / {REQUIRED_ROLES[role]}
-                              </span>
-                            </div>
-                            <p className={`mt-1 text-[9px] font-bold ${remaining ? 'text-rose-700' : 'text-emerald-700'}`}>
-                              {remaining ? `شوێنی پێویست: ${remaining}` : 'پێویستی پۆست تەواوە'}
-                            </p>
-                          </div>
-                        );
-                      })}
-                    </div>
-                    {guestRoleWarnings.length > 0 && (
-                      <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-2 text-[10px] font-bold leading-5 text-amber-900">
-                        ئاگاداری: ژمارەی ئەم پۆستانە کەمە: {guestRoleWarnings.map(([role]) => AVAILABILITY_ROLE_LABELS[role]).join('، ')}.
-                      </p>
-                    )}
-                  </>
+                <p className="mt-3 text-[10px] font-bold text-slate-500">
+                  {hasSquadSelection ? 'ژمارەی هاتووانی پێکهاتە بەرامبەر بە کەمترین پێویستی هەر پۆست' : 'دابەشبوونی پۆستی هاتووان بۆ هاوسەنگکردنی پێکهاتە'}
+                </p>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  {Object.entries(AVAILABILITY_ROLE_LABELS).filter(([role]) => role !== 'unknown').map(([role, label]) => {
+                    const count = hasSquadSelection || isAdmin
+                      ? positionCounts[role] || 0
+                      : attendancePositionCounts[role] || 0;
+                    const remaining = Math.max(0, REQUIRED_ROLES[role] - count);
+                    return (
+                      <div key={role} className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2.5">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[10px] font-bold text-slate-700">{label}</span>
+                          <span className={`text-[10px] font-black ${remaining ? 'text-rose-700' : 'text-emerald-700'}`}>
+                            {count} / {REQUIRED_ROLES[role]}
+                          </span>
+                        </div>
+                        <p className={`mt-1 text-[9px] font-bold ${remaining ? 'text-rose-700' : 'text-emerald-700'}`}>
+                          {remaining ? `شوێنی پێویست: ${remaining}` : 'پێویستی پۆست تەواوە'}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+                {guestRoleWarnings.length > 0 && (
+                  <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-2 text-[10px] font-bold leading-5 text-amber-900">
+                    ئاگاداری: ژمارەی ئەم پۆستانە کەمە: {guestRoleWarnings.map(([role]) => AVAILABILITY_ROLE_LABELS[role]).join('، ')}.
+                  </p>
                 )}
                 {isAdmin && selectedIds.length !== selectedRound.targetSquadSize && (
                   <p className="mt-2 text-[10px] font-bold text-rose-700">
@@ -1310,12 +1422,15 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
                     <button
                       type="button"
                       onClick={() => onApplySquad(selectedRound)}
-                      disabled={!lineupCanAcceptTarget || editedTargetSize !== selectedRound.targetSquadSize || selectedIds.length !== selectedRound.targetSquadSize || selectedComing.length !== selectedRound.targetSquadSize}
+                      disabled={activeStatus === 'open' || !lineupCanAcceptTarget || editedTargetSize !== selectedRound.targetSquadSize || selectedIds.length !== selectedRound.targetSquadSize || selectedComing.length !== selectedRound.targetSquadSize}
                       className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-black text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <ShieldCheck className="h-4 w-4" />
                       {selectedRound.squadAppliedAt ? 'نوێکردنەوەی پێکهاتەی ٦v٦' : 'پشتڕاستکردنەوە و ناردنی لیست بۆ پێکهاتەی ٦v٦'}
                     </button>
+                    {activeStatus === 'open' && (
+                      <p className="text-[10px] font-bold text-amber-800">دوای داخستنی تۆمارکردن دەتوانیت لیستی کۆتایی بۆ پێکهاتەی ٦v٦ بنێریت.</p>
+                    )}
                     {!lineupCanAcceptTarget && (
                       <p className="text-[10px] text-amber-800">
                         پێکهاتەی ٦v٦ بۆ لیستی ژمارەیی جووتی ١٢ تا ٢٠ یاریزان ڕێکخراوە.

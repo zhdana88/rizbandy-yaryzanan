@@ -6,7 +6,7 @@ import type {
 } from '../types';
 
 const ROUND_STATUSES = new Set(['open', 'closed', 'archived']);
-const RESPONSES = new Set(['coming', 'maybe', 'not_coming']);
+const RESPONSES = new Set(['coming', 'not_coming']);
 let transientDeviceToken: string | null = null;
 
 export interface WeeklyAvailabilitySchedule {
@@ -51,6 +51,14 @@ export function sanitizeWeeklyAvailabilityRounds(value: unknown): WeeklyAvailabi
       || entry.targetSquadSize > 40
       || typeof entry.status !== 'string'
       || !ROUND_STATUSES.has(entry.status)
+      || (entry.votingDurationHours !== undefined
+        && (typeof entry.votingDurationHours !== 'number'
+          || !Number.isFinite(entry.votingDurationHours)
+          || entry.votingDurationHours < 0.5
+          || entry.votingDurationHours > 72))
+      || (entry.votingCloseTime !== undefined
+        && (typeof entry.votingCloseTime !== 'string'
+          || !/^(?:[01]\d|2[0-3]):[0-5]\d$/u.test(entry.votingCloseTime)))
       || !Array.isArray(entry.selectedPlayerIds)
       || !entry.selectedPlayerIds.every(isSafeId)
       || new Set(entry.selectedPlayerIds).size !== entry.selectedPlayerIds.length
@@ -64,6 +72,12 @@ export function sanitizeWeeklyAvailabilityRounds(value: unknown): WeeklyAvailabi
       id: entry.id,
       matchDateTime: entry.matchDateTime,
       deadline: entry.deadline,
+      ...(typeof entry.votingDurationHours === 'number'
+        ? {votingDurationHours: entry.votingDurationHours}
+        : {}),
+      ...(typeof entry.votingCloseTime === 'string'
+        ? {votingCloseTime: entry.votingCloseTime}
+        : {}),
       targetSquadSize: entry.targetSquadSize,
       status: entry.status as WeeklyAvailabilityRound['status'],
       selectedPlayerIds: [...entry.selectedPlayerIds],
@@ -75,16 +89,8 @@ export function sanitizeWeeklyAvailabilityRounds(value: unknown): WeeklyAvailabi
 }
 
 export function createDefaultWeeklyAvailabilityRound(now = new Date()): WeeklyAvailabilityRound {
-  const kickoff = new Date(now);
-  const daysUntilSaturday = (6 - kickoff.getDay() + 7) % 7;
-  kickoff.setDate(kickoff.getDate() + daysUntilSaturday);
-  kickoff.setHours(19, 0, 0, 0);
-
-  const deadline = new Date(kickoff.getTime() - 2 * 60 * 60 * 1000);
-  if (deadline.getTime() <= now.getTime()) {
-    kickoff.setDate(kickoff.getDate() + 7);
-    deadline.setTime(kickoff.getTime() - 2 * 60 * 60 * 1000);
-  }
+  const kickoff = getUpcomingTuesdayKickoff(now);
+  const deadline = getVotingDeadline(now, 6, undefined, getMatchEnd(kickoff));
 
   const dayKey = [
     kickoff.getFullYear(),
@@ -97,6 +103,7 @@ export function createDefaultWeeklyAvailabilityRound(now = new Date()): WeeklyAv
     id: `00000000-0000-4000-8000-${dayKey}0000`,
     matchDateTime: kickoff.toISOString(),
     deadline: deadline.toISOString(),
+    votingDurationHours: 6,
     targetSquadSize: 14,
     status: 'open',
     selectedPlayerIds: [],
@@ -107,49 +114,74 @@ export function createDefaultWeeklyAvailabilityRound(now = new Date()): WeeklyAv
 
 export function createWeeklyAvailabilitySchedule(
   now: Date,
-  kickoffTime: string,
-  closingTime: string,
+  votingDurationHours = 6,
+  votingCloseTime?: string,
 ): WeeklyAvailabilitySchedule | null {
-  const kickoffMatch = parseTime(kickoffTime);
-  const closingMatch = parseTime(closingTime);
-  if (!kickoffMatch || !closingMatch || !Number.isFinite(now.getTime())) return null;
+  if (!Number.isFinite(now.getTime())
+    || !Number.isFinite(votingDurationHours)
+    || votingDurationHours < 0.5
+    || votingDurationHours > 72
+    || (votingCloseTime !== undefined && !isValidClockTime(votingCloseTime))) return null;
 
+  const kickoff = getUpcomingTuesdayKickoff(now);
+  const deadline = getVotingDeadline(now, votingDurationHours, votingCloseTime, getMatchEnd(kickoff));
+  return {matchDateTime: kickoff.toISOString(), deadline: deadline.toISOString()};
+}
+
+function getUpcomingTuesdayKickoff(now: Date): Date {
   const kickoff = new Date(now);
-  const daysUntilSaturday = (6 - kickoff.getDay() + 7) % 7;
-  kickoff.setDate(kickoff.getDate() + daysUntilSaturday);
-  kickoff.setHours(kickoffMatch[0], kickoffMatch[1], 0, 0);
+  const daysUntilTuesday = (2 - kickoff.getDay() + 7) % 7;
+  kickoff.setDate(kickoff.getDate() + daysUntilTuesday);
+  kickoff.setHours(22, 0, 0, 0);
   if (kickoff.getTime() <= now.getTime()) kickoff.setDate(kickoff.getDate() + 7);
-
-  return createWeeklyAvailabilityScheduleForMatchDate(
-    kickoff.toISOString(),
-    kickoffTime,
-    closingTime,
-  );
+  return kickoff;
 }
 
 export function createWeeklyAvailabilityScheduleForMatchDate(
   matchDateTime: string,
-  kickoffTime: string,
-  closingTime: string,
+  votingDurationHours = 6,
+  votingCloseTime?: string,
+  now = new Date(),
 ): WeeklyAvailabilitySchedule | null {
-  const kickoffMatch = parseTime(kickoffTime);
-  const closingMatch = parseTime(closingTime);
   const kickoff = new Date(matchDateTime);
-  if (!kickoffMatch || !closingMatch || !Number.isFinite(kickoff.getTime())) return null;
+  if (!Number.isFinite(kickoff.getTime())
+    || !Number.isFinite(now.getTime())
+    || !Number.isFinite(votingDurationHours)
+    || votingDurationHours < 0.5
+    || votingDurationHours > 72
+    || (votingCloseTime !== undefined && !isValidClockTime(votingCloseTime))) return null;
 
-  kickoff.setHours(kickoffMatch[0], kickoffMatch[1], 0, 0);
-  const deadline = new Date(kickoff);
-  deadline.setHours(closingMatch[0], closingMatch[1], 0, 0);
-
+  const deadline = getVotingDeadline(now, votingDurationHours, votingCloseTime, getMatchEnd(kickoff));
   return {
     matchDateTime: kickoff.toISOString(),
     deadline: deadline.toISOString(),
   };
 }
 
-function parseTime(value: string): [number, number] | null {
-  const match = /^([01]\d|2[0-3]):([0-5]\d)$/u.exec(value);
-  return match ? [Number(match[1]), Number(match[2])] : null;
+function isValidClockTime(value: string): boolean {
+  return /^(?:[01]\d|2[0-3]):[0-5]\d$/u.test(value);
+}
+
+function getMatchEnd(kickoff: Date): Date {
+  return new Date(kickoff.getTime() + 60 * 60 * 1000);
+}
+
+function getVotingDeadline(
+  now: Date,
+  votingDurationHours: number,
+  votingCloseTime: string | undefined,
+  matchEnd: Date,
+): Date {
+  let deadline: Date;
+  if (votingCloseTime) {
+    const [hours, minutes] = votingCloseTime.split(':').map(Number);
+    deadline = new Date(now);
+    deadline.setHours(hours, minutes, 0, 0);
+    if (deadline.getTime() <= now.getTime()) deadline.setDate(deadline.getDate() + 1);
+  } else {
+    deadline = new Date(now.getTime() + votingDurationHours * 60 * 60 * 1000);
+  }
+  return new Date(Math.min(deadline.getTime(), matchEnd.getTime()));
 }
 
 export function ensureUpcomingWeeklyAvailabilityRound(
@@ -157,17 +189,60 @@ export function ensureUpcomingWeeklyAvailabilityRound(
   now = new Date(),
 ): WeeklyAvailabilityRound[] {
   const rounds = sanitizeWeeklyAvailabilityRounds(value);
-  if (rounds.some((round) => getEffectiveAvailabilityStatus(round, now.getTime()) === 'open')) {
-    return rounds;
+  if (rounds.length > 0) {
+    const updatedAt = now.toISOString();
+    const normalizedRounds = rounds.map((round) => (
+      round.status === 'open' && Date.parse(round.deadline) <= now.getTime()
+        ? {...round, status: 'closed' as const, updatedAt}
+        : round
+    ));
+    const activeRounds = normalizedRounds
+      .filter((round) => round.status === 'open' && Date.parse(round.deadline) > now.getTime())
+      .sort((a, b) => {
+        const aUpcoming = Date.parse(a.matchDateTime) >= now.getTime();
+        const bUpcoming = Date.parse(b.matchDateTime) >= now.getTime();
+        if (aUpcoming !== bUpcoming) return aUpcoming ? -1 : 1;
+        return aUpcoming
+          ? a.matchDateTime.localeCompare(b.matchDateTime)
+          : b.matchDateTime.localeCompare(a.matchDateTime);
+      });
+    if (activeRounds.length === 0) return normalizedRounds;
+
+    const activeRound = activeRounds[0];
+    const existingKickoff = new Date(activeRound.matchDateTime);
+    const needsTuesdaySchedule = existingKickoff.getTime() <= now.getTime()
+      || existingKickoff.getDay() !== 2
+      || existingKickoff.getHours() !== 22
+      || existingKickoff.getMinutes() !== 0
+      || existingKickoff.getSeconds() !== 0;
+    const isLegacyRound = activeRound.votingDurationHours === undefined;
+    const kickoff = getUpcomingTuesdayKickoff(now);
+    const durationHours = activeRound.votingDurationHours ?? 6;
+    const expectedDeadline = getVotingDeadline(
+      now,
+      durationHours,
+      activeRound.votingCloseTime,
+      getMatchEnd(kickoff),
+    ).getTime();
+    const needsDeadlineNormalization = Date.parse(activeRound.deadline) > expectedDeadline;
+
+    return normalizedRounds.map((round) => {
+      if (round.status !== 'open') return round;
+      if (round.id !== activeRound.id) return {...round, status: 'archived' as const, updatedAt};
+      if (!needsTuesdaySchedule && !isLegacyRound && !needsDeadlineNormalization) return round;
+      return {
+        ...round,
+        matchDateTime: kickoff.toISOString(),
+        ...(needsDeadlineNormalization
+          ? {deadline: new Date(expectedDeadline).toISOString()}
+          : {}),
+        ...(isLegacyRound ? {votingDurationHours: durationHours} : {}),
+        updatedAt,
+      };
+    });
   }
 
-  const intentionallyClosedFutureRound = rounds.some((round) => (
-    round.status === 'closed' && Date.parse(round.deadline) > now.getTime()
-  ));
-  if (intentionallyClosedFutureRound) return rounds;
-
   const fallbackRound = createDefaultWeeklyAvailabilityRound(now);
-  if (rounds.some((round) => round.id === fallbackRound.id)) return rounds;
   return [...rounds, fallbackRound];
 }
 
@@ -180,7 +255,7 @@ export function sanitizeWeeklyAvailabilitySignups(value: unknown): WeeklyAvailab
       || !isSafeId(entry.roundId)
       || !isSafeId(entry.playerId)
       || !isValidTimestamp(entry.updatedAt)
-      || !isWeeklyAvailabilityResponse(entry.response)
+      || (entry.response !== 'maybe' && !isWeeklyAvailabilityResponse(entry.response))
     ) {
       return [];
     }
@@ -190,7 +265,7 @@ export function sanitizeWeeklyAvailabilitySignups(value: unknown): WeeklyAvailab
     return [{
       roundId: entry.roundId,
       playerId: entry.playerId,
-      response: entry.response,
+      response: entry.response === 'maybe' ? 'not_coming' : entry.response,
       updatedAt: entry.updatedAt,
     }];
   });

@@ -265,8 +265,8 @@ async function getSharedStateRow(url: string, serviceKey: string): Promise<Share
   return {state: rows[0].state, updatedAt: rows[0].updated_at};
 }
 
-function isAvailabilityResponse(value: unknown): value is 'coming' | 'maybe' | 'not_coming' {
-  return value === 'coming' || value === 'maybe' || value === 'not_coming';
+function isAvailabilityResponse(value: unknown): value is 'coming' | 'not_coming' {
+  return value === 'coming' || value === 'not_coming';
 }
 
 function isAvailabilityRoundOpen(state: JsonRecord, roundId: string): boolean {
@@ -290,13 +290,17 @@ function isPlayerInSharedState(state: JsonRecord, playerId: string): boolean {
 
 function parseAvailabilitySignups(state: JsonRecord): JsonRecord[] {
   if (!Array.isArray(state.availabilitySignups)) return [];
-  return state.availabilitySignups.filter((entry) =>
-    isRecord(entry) &&
-    isSafeId(entry.roundId) &&
-    isSafeId(entry.playerId) &&
-    isAvailabilityResponse(entry.response) &&
-    typeof entry.updatedAt === 'string',
-  ) as JsonRecord[];
+  return state.availabilitySignups.flatMap((entry) => {
+    if (!isRecord(entry) ||
+      !isSafeId(entry.roundId) ||
+      !isSafeId(entry.playerId) ||
+      (entry.response !== 'maybe' && !isAvailabilityResponse(entry.response)) ||
+      typeof entry.updatedAt !== 'string') return [];
+    return [{
+      ...entry,
+      response: entry.response === 'maybe' ? 'not_coming' : entry.response,
+    }];
+  });
 }
 
 function parseAvailabilityLocks(state: JsonRecord): JsonRecord[] {
@@ -316,7 +320,7 @@ async function updateFallbackAvailability(
   input: {
     roundId: string;
     playerId: string;
-    response: 'coming' | 'maybe' | 'not_coming';
+    response: 'coming' | 'not_coming';
     deviceToken?: string;
     admin?: boolean;
   },
