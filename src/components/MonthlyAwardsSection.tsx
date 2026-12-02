@@ -150,7 +150,7 @@ export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
     }
 
     const safeMonthKey = selectedMonthKey.replace(/[^a-zA-Z0-9-]/g, '');
-    const fileName = `potm-awards-${safeMonthKey}.png`;
+    const fileName = `potm-awards-${safeMonthKey}.jpg`;
     const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
     const isInAppBrowser = /FBAN|FBAV|Messenger|Instagram|Line\//i.test(navigator.userAgent);
     const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
@@ -168,7 +168,7 @@ export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
         try {
           saveFileHandle = savePickerWindow.showSaveFilePicker({
             suggestedName: fileName,
-            types: [{description: 'PNG image', accept: {'image/png': ['.png']}}],
+            types: [{description: 'JPEG image', accept: {'image/jpeg': ['.jpg']}}],
           });
         } catch (error) {
           console.warn('Could not open the save-file picker; using browser download.', error);
@@ -233,9 +233,9 @@ export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
       }
 
       failureStage = 'validation';
-      const imageDataUrl = canvas.toDataURL('image/png', 1.0);
-      if (!imageDataUrl.startsWith('data:image/png;base64,')) {
-        throw new Error('POTM_PNG_INVALID');
+      const imageDataUrl = canvas.toDataURL('image/jpeg', 0.96);
+      if (!imageDataUrl.startsWith('data:image/jpeg;base64,')) {
+        throw new Error('POTM_JPEG_INVALID');
       }
 
       const result = await exportCanvasImageMobile({
@@ -249,7 +249,7 @@ export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
       });
       if (!result.success) {
         if (String(result.error).startsWith('INVALID_IMAGE:')) {
-          throw new Error('POTM_PNG_INVALID');
+          throw new Error('POTM_JPEG_INVALID');
         }
         if (result.error instanceof DOMException && result.error.name === 'AbortError') {
           throw result.error;
@@ -265,8 +265,8 @@ export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
       console.error('Failed to export POTM awards image:', error);
       setExportStatus(error instanceof DOMException && error.name === 'AbortError'
         ? 'داگرتنی وێنە پاشگەزبووەوە.'
-        : error instanceof Error && (error.message === 'POTM_CAPTURE_EMPTY' || error.message === 'POTM_PNG_INVALID')
-        ? 'فایلی PNG بەتاڵ یان دروست نییە؛ داونەگیرا. تکایە دووبارە هەوڵ بدەوە.'
+        : error instanceof Error && (error.message === 'POTM_CAPTURE_EMPTY' || error.message === 'POTM_JPEG_INVALID')
+        ? 'فایلی JPEG بەتاڵ یان دروست نییە؛ داونەگیرا. تکایە دووبارە هەوڵ بدەوە.'
         : failureStage === 'capture'
         ? 'نەتوانرا وێنەی خەڵاتەکان دروست بکرێت؛ تکایە دووبارە هەوڵ بدەوە.'
         : 'وێنەکە دروست کرا، بەڵام داگرتن سەرکەوتوو نەبوو؛ تکایە دووبارە هەوڵ بدەوە.');
@@ -319,7 +319,7 @@ export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
                 className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-amber-300/50 bg-amber-300 px-3 py-2 text-xs font-black text-slate-950 shadow-lg shadow-amber-500/10 transition hover:bg-amber-200 disabled:cursor-wait disabled:opacity-70"
               >
                 <Download className="h-4 w-4" />
-                <span>{isExporting ? 'ئامادەکردنی وێنە...' : 'داگرتنی وێنە (PNG)'}</span>
+                <span>{isExporting ? 'ئامادەکردنی وێنە...' : 'داگرتنی وێنە (JPEG)'}</span>
               </button>
             )}
           </div>

@@ -29,31 +29,41 @@ export interface ExportImageResult {
   error?: any;
 }
 
+interface ImageFormat {
+  mimeType: 'image/png' | 'image/jpeg';
+  extension: '.png' | '.jpg' | '.jpeg';
+  label: 'PNG' | 'JPEG';
+}
+
+function getImageFormat(fileName: string): ImageFormat {
+  const lowerFileName = fileName.toLowerCase();
+  if (lowerFileName.endsWith('.png')) {
+    return {mimeType: 'image/png', extension: '.png', label: 'PNG'};
+  }
+  if (lowerFileName.endsWith('.jpg')) {
+    return {mimeType: 'image/jpeg', extension: '.jpg', label: 'JPEG'};
+  }
+  if (lowerFileName.endsWith('.jpeg')) {
+    return {mimeType: 'image/jpeg', extension: '.jpeg', label: 'JPEG'};
+  }
+  throw new Error('INVALID_IMAGE: export filename must end in .png, .jpg, or .jpeg.');
+}
+
 /**
  * Converts DataURL to Blob safely and synchronously using pure Uint8Array
  * bypassing any fetch() limits on large 2x/3x retina images.
  */
 export function dataURLToBlob(dataUrl: string): Blob {
-  try {
-    const parts = dataUrl.split(',');
-    const mimeMatch = parts[0].match(/:(.*?);/);
-    const mime = mimeMatch ? mimeMatch[1] : 'image/png';
-    const bstr = atob(parts[1]);
-    let n = bstr.length;
-    const u8arr = new Uint8Array(n);
-    while (n--) {
-      u8arr[n] = bstr.charCodeAt(n);
-    }
-    return new Blob([u8arr], { type: mime });
-  } catch {
-    const byteCharacters = atob(dataUrl.substring(dataUrl.indexOf(',') + 1));
-    const byteNumbers = new Array(byteCharacters.length);
-    for (let i = 0; i < byteCharacters.length; i++) {
-      byteNumbers[i] = byteCharacters.charCodeAt(i);
-    }
-    const byteArray = new Uint8Array(byteNumbers);
-    return new Blob([byteArray], { type: 'image/png' });
+  const match = /^data:(image\/(?:png|jpeg));base64,([a-z0-9+/]+=*)$/i.exec(dataUrl);
+  if (!match) {
+    throw new Error('INVALID_IMAGE: image data URL is malformed or has an unsupported format.');
   }
+  const bytes = atob(match[2]);
+  const imageBytes = new Uint8Array(bytes.length);
+  for (let index = 0; index < bytes.length; index += 1) {
+    imageBytes[index] = bytes.charCodeAt(index);
+  }
+  return new Blob([imageBytes], {type: match[1].toLowerCase()});
 }
 
 /**
@@ -90,29 +100,29 @@ export function triggerBlobDownload(blob: Blob, fileName: string): boolean {
   }
 }
 
-function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+function canvasToImageBlob(canvas: HTMLCanvasElement, format: ImageFormat): Promise<Blob> {
   if (canvas.width <= 0 || canvas.height <= 0) {
     return Promise.reject(new Error('INVALID_IMAGE: canvas has invalid dimensions.'));
   }
 
   return new Promise((resolve, reject) => {
     const timeout = window.setTimeout(
-      () => reject(new Error('PNG encoding timed out.')),
+      () => reject(new Error(`${format.label} encoding timed out.`)),
       15000,
     );
     try {
       canvas.toBlob((blob) => {
         window.clearTimeout(timeout);
         if (!blob) {
-          reject(new Error('INVALID_IMAGE: the browser could not encode the canvas as PNG.'));
+          reject(new Error(`INVALID_IMAGE: the browser could not encode the canvas as ${format.label}.`));
           return;
         }
-        if (blob.type !== 'image/png') {
-          reject(new Error('INVALID_IMAGE: the browser returned a non-PNG image.'));
+        if (blob.type !== format.mimeType) {
+          reject(new Error(`INVALID_IMAGE: the browser returned an image other than ${format.mimeType}.`));
           return;
         }
-        validateImageBlob(blob, canvas.width, canvas.height).then(() => resolve(blob), reject);
-      }, 'image/png');
+        validateImageBlob(blob, format, canvas.width, canvas.height).then(() => resolve(blob), reject);
+      }, format.mimeType, format.mimeType === 'image/jpeg' ? 0.96 : undefined);
     } catch (error) {
       window.clearTimeout(timeout);
       reject(error);
@@ -120,27 +130,43 @@ function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   });
 }
 
-async function validateImageBlob(blob: Blob, expectedWidth?: number, expectedHeight?: number): Promise<void> {
+async function validateImageBlob(
+  blob: Blob,
+  format: ImageFormat,
+  expectedWidth?: number,
+  expectedHeight?: number,
+): Promise<void> {
   if (blob.size <= 1024) {
     throw new Error('INVALID_IMAGE: image blob is empty or truncated.');
   }
-  if (blob.type !== 'image/png') {
-    throw new Error('INVALID_IMAGE: blob MIME type is not image/png.');
+  if (blob.type !== format.mimeType) {
+    throw new Error(`INVALID_IMAGE: blob MIME type is not ${format.mimeType}.`);
   }
 
-  const header = new Uint8Array(await blob.slice(0, 24).arrayBuffer());
-  const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
-  if (header.length < 24 || pngSignature.some((byte, index) => header[index] !== byte)) {
-    throw new Error('INVALID_IMAGE: PNG signature is invalid.');
+  const headerLength = format.mimeType === 'image/png' ? 24 : 3;
+  const header = new Uint8Array(await blob.slice(0, headerLength).arrayBuffer());
+  if (format.mimeType === 'image/png') {
+    const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
+    if (header.length < 24 || pngSignature.some((byte, index) => header[index] !== byte)) {
+      throw new Error('INVALID_IMAGE: PNG signature is invalid.');
+    }
+  } else {
+    const trailer = new Uint8Array(await blob.slice(-2).arrayBuffer());
+    if (header.length < 3 || header[0] !== 0xff || header[1] !== 0xd8 || header[2] !== 0xff
+      || trailer[0] !== 0xff || trailer[1] !== 0xd9) {
+      throw new Error('INVALID_IMAGE: JPEG signature is invalid.');
+    }
   }
 
-  const dimensions = new DataView(header.buffer, header.byteOffset, header.byteLength);
-  const width = dimensions.getUint32(16);
-  const height = dimensions.getUint32(20);
-  if (width <= 0 || height <= 0
-    || (expectedWidth !== undefined && width !== expectedWidth)
-    || (expectedHeight !== undefined && height !== expectedHeight)) {
-    throw new Error('INVALID_IMAGE: PNG dimensions are invalid.');
+  if (format.mimeType === 'image/png') {
+    const dimensions = new DataView(header.buffer, header.byteOffset, header.byteLength);
+    const width = dimensions.getUint32(16);
+    const height = dimensions.getUint32(20);
+    if (width <= 0 || height <= 0
+      || (expectedWidth !== undefined && width !== expectedWidth)
+      || (expectedHeight !== undefined && height !== expectedHeight)) {
+      throw new Error('INVALID_IMAGE: PNG dimensions are invalid.');
+    }
   }
 
   if (typeof createImageBitmap === 'function') {
@@ -178,7 +204,7 @@ async function validateImageBlob(blob: Blob, expectedWidth?: number, expectedHei
     if (image.naturalWidth <= 0 || image.naturalHeight <= 0
       || (expectedWidth !== undefined && image.naturalWidth !== expectedWidth)
       || (expectedHeight !== undefined && image.naturalHeight !== expectedHeight)) {
-      throw new Error('INVALID_IMAGE: encoded image could not be decoded.');
+      throw new Error(`INVALID_IMAGE: encoded ${format.label} image could not be decoded.`);
     }
   } catch {
     throw new Error('INVALID_IMAGE: encoded image could not be decoded.');
@@ -196,7 +222,7 @@ function blobToBase64(blob: Blob): Promise<string> {
       if (base64) {
         resolve(base64);
       } else {
-        reject(new Error('Could not encode the PNG for native storage.'));
+        reject(new Error('Could not encode the image for native storage.'));
       }
     };
     reader.onerror = () => reject(reader.error || new Error('Could not read the PNG blob.'));
@@ -207,6 +233,7 @@ function blobToBase64(blob: Blob): Promise<string> {
 function openBlobImageFallback(
   blob: Blob,
   fileName: string,
+  format: ImageFormat,
   title: string | undefined,
   reservedWindow?: Window | null,
 ): boolean {
@@ -233,7 +260,7 @@ function openBlobImageFallback(
   const downloadLink = targetWindow.document.createElement('a');
   downloadLink.href = objectUrl;
   downloadLink.download = fileName;
-  downloadLink.textContent = 'داگرتنی وێنە (PNG)';
+  downloadLink.textContent = `داگرتنی وێنە (${format.label})`;
   downloadLink.style.cssText = 'display:inline-block;padding:12px 20px;border-radius:12px;background:#fcd34d;color:#0f172a;font-weight:700;text-decoration:none';
   targetWindow.document.body.appendChild(downloadLink);
 
@@ -250,15 +277,16 @@ export async function exportCanvasImageMobile(
   const { canvasOrDataUrl, fileName, title, text, action = 'download' } = options;
 
   try {
-    if (!fileName.toLowerCase().endsWith('.png')) {
-      throw new Error('INVALID_IMAGE: export filename must end in .png.');
-    }
+    const format = getImageFormat(fileName);
 
     const blob = typeof canvasOrDataUrl === 'string'
       ? dataURLToBlob(canvasOrDataUrl)
-      : await canvasToPngBlob(canvasOrDataUrl);
+      : await canvasToImageBlob(canvasOrDataUrl, format);
+    if (blob.type !== format.mimeType) {
+      throw new Error(`INVALID_IMAGE: data format does not match the ${format.extension} filename.`);
+    }
     if (typeof canvasOrDataUrl === 'string') {
-      await validateImageBlob(blob);
+      await validateImageBlob(blob, format);
     }
 
     // 1. Check Capacitor Native runtime (if running in Capacitor Android/iOS App)
@@ -308,7 +336,7 @@ export async function exportCanvasImageMobile(
     const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
     if (action === 'share' && isMobileDevice && navigator.canShare) {
       try {
-        const file = new File([blob], fileName, { type: 'image/png' });
+        const file = new File([blob], fileName, { type: format.mimeType });
         if (navigator.canShare({ files: [file] })) {
           await navigator.share({
             files: [file],
@@ -331,7 +359,7 @@ export async function exportCanvasImageMobile(
     const shouldOpenFallback = Boolean(options.fallbackWindow) || !supportsDownload || isInAppBrowser;
 
     if (shouldOpenFallback) {
-      if (!openBlobImageFallback(blob, fileName, title, options.fallbackWindow)) {
+      if (!openBlobImageFallback(blob, fileName, format, title, options.fallbackWindow)) {
         return { success: false, method: 'window', error: 'The browser blocked the image preview window.' };
       }
       return { success: true, method: 'window' };
@@ -341,7 +369,7 @@ export async function exportCanvasImageMobile(
       return { success: true, method: 'download' };
     }
 
-    if (openBlobImageFallback(blob, fileName, title, options.fallbackWindow)) {
+    if (openBlobImageFallback(blob, fileName, format, title, options.fallbackWindow)) {
       return { success: true, method: 'window' };
     }
     return { success: false, method: 'download', error: 'The browser blocked both the download and image preview.' };
