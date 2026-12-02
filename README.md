@@ -194,25 +194,32 @@ when its optional signup-table migration is absent.
 
 ## Weekly match availability and squad selection
 
-The **بەشداری یاری** view lets an admin publish a dated sign-up round with a
-deadline and squad target, then copy a Kurdish Messenger invitation containing a
-shareable `?availability=<round-id>` link. Players choose their roster identity
-and respond as coming, maybe, or not coming. Responses are validated against the
+The **بەشداری یاری** view lets an admin publish a weekly round by choosing a
+kickoff time and a voting close time. The app assigns the next upcoming Saturday
+as the match day, then shows the computed local date and deadline before saving.
+If the selected deadline has passed, the round is saved as closed. Admins can
+also edit the selected round's times and player target, then explicitly save the
+changes. A Kurdish Messenger invitation includes a shareable
+`?availability=<round-id>` link. Players choose their roster identity and
+respond as coming, maybe, or not coming. Responses are validated against the
 shared player roster and deadline in PostgreSQL, protected by a persistent
 browser token plus per-round player/device uniqueness, and broadcast through
 Supabase Realtime. Device tokens are stored in a private table; only player
 responses are publicly readable.
 
 Admins can correct a response, reopen/close a round, select a balanced squad,
-review recent participation/rest suggestions and position coverage, and copy a
-final squad announcement. Applying an even squad of 12–20 players creates the
+review recent participation/rest suggestions and position coverage, explicitly
+save the final player list, and copy its announcement. The **بینینی لیستی
+کۆتایی** action jumps to confirmed players, reserves/waiting players, and the
+round's match/voting status. Applying an even list of 12–20 players creates the
 existing 6v6 lineup with its configured substitutes and saves it through the
 normal lineup/cloud state path. Past rounds and responses remain available as
-the attendance archive. Guests default to the latest open round. If there is no
-open round because the list is empty or previous rounds have expired, the app
-creates a future Saturday 7 PM local match round with a 5 PM deadline; an
-intentionally closed future round remains closed. Admin round changes sync to
-shared `app_state`, with Realtime updates and polling as a fallback.
+the attendance archive. Guests default to the latest open round; when no round
+is open they can view a closed round's saved list without voting. If the list
+is empty or previous rounds have expired, the app creates a future Saturday
+7 PM local match round with a 5 PM deadline; an intentionally closed future
+round remains closed. Admin round changes sync to shared `app_state`, with
+Realtime updates and polling as a fallback.
 
 The dedicated signup table/RPC is preferred when the weekly migration is
 installed. If it is unavailable (including PostgREST `PGRST205`), the existing

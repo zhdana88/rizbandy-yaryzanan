@@ -345,9 +345,9 @@ const HomeVisualHubComponent: React.FC<HomeVisualHubProps> = ({
               بەشداری هەفتانە
             </span>
           </div>
-          <h3 className="mb-1 text-sm font-black group-hover:text-amber-600">تۆمارکردن و سکواڵ</h3>
+          <h3 className="mb-1 text-sm font-black group-hover:text-amber-600">تۆمارکردن و پێکهاتە</h3>
           <p className="mb-3 line-clamp-2 text-xs leading-relaxed text-slate-500">
-            وەڵامی یاریزانان کۆبکەرەوە و سکواڵی هاوسەنگ بۆ یاریی هەفتەکە ڕێک بخە.
+            وەڵامی یاریزانان کۆبکەرەوە و پێکهاتەیەکی هاوسەنگ بۆ یاریی هەفتەکە ڕێک بخە.
           </p>
           <div className="flex items-center justify-between border-t border-slate-100 pt-2 text-xs font-bold text-amber-700">
             <span>کردنەوەی تۆمارکردن</span>

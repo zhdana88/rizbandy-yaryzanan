@@ -895,7 +895,7 @@ export default function App() {
     const targetSize = round.targetSquadSize;
     if (targetSize < 12 || targetSize > 20 || targetSize % 2 !== 0
       || round.selectedPlayerIds.length !== targetSize) {
-      showToast('ژمارەی سکواڵ گونجاو نییە بۆ پێکهاتەی ٦v٦.', 'error');
+      showToast('ژمارەی یاریزانانی پێکهاتە گونجاو نییە بۆ یاریی ٦v٦.', 'error');
       return;
     }
 
@@ -913,7 +913,7 @@ export default function App() {
       || balanced.subsA.length !== subCount
       || balanced.subsB.length !== subCount
     ) {
-      showToast('نەتوانرا هەموو یاریزانانی سکواڵ لە پێکهاتەدا دابەش بکرێن.', 'error');
+      showToast('نەتوانرا هەموو یاریزانانی هەڵبژێردراو لە یاریی ٦v٦ دابەش بکرێن.', 'error');
       return;
     }
 
@@ -951,7 +951,7 @@ export default function App() {
       : getTodayISODate();
     const lineup: LineupMatchState = {
       id: `weekly-squad-${round.id}`,
-      title: 'سکواڵی یاری هەفتانە • ٦ بەرامبەر ٦',
+      title: 'پێکهاتەی یاریی هەفتانە • ٦ بەرامبەر ٦',
       date,
       subCount,
       teamA: {
@@ -975,7 +975,7 @@ export default function App() {
       entry.id === round.id ? {...entry, squadAppliedAt: new Date().toISOString()} : entry
     )));
     setActiveTab('lineup');
-    showToast(`سکواڵی ${targetSize} یاریزان بە سەرکەوتوویی بۆ پێکهاتەی کۆتایی نێردرا.`);
+    showToast(`پێکهاتەی ${targetSize} یاریزان بۆ یاریی ٦v٦ پاشەکەوت و ئامادە کرا.`);
   }, [availabilityRounds, handleAvailabilityRoundsChange, requireAdmin, seasonRankedPlayers, showToast]);
 
   const effectivePotmAwards = useMemo(

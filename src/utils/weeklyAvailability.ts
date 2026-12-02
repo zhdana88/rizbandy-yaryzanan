@@ -9,6 +9,11 @@ const ROUND_STATUSES = new Set(['open', 'closed', 'archived']);
 const RESPONSES = new Set(['coming', 'maybe', 'not_coming']);
 let transientDeviceToken: string | null = null;
 
+export interface WeeklyAvailabilitySchedule {
+  matchDateTime: string;
+  deadline: string;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -98,6 +103,53 @@ export function createDefaultWeeklyAvailabilityRound(now = new Date()): WeeklyAv
     createdAt: timestamp,
     updatedAt: timestamp,
   };
+}
+
+export function createWeeklyAvailabilitySchedule(
+  now: Date,
+  kickoffTime: string,
+  closingTime: string,
+): WeeklyAvailabilitySchedule | null {
+  const kickoffMatch = parseTime(kickoffTime);
+  const closingMatch = parseTime(closingTime);
+  if (!kickoffMatch || !closingMatch || !Number.isFinite(now.getTime())) return null;
+
+  const kickoff = new Date(now);
+  const daysUntilSaturday = (6 - kickoff.getDay() + 7) % 7;
+  kickoff.setDate(kickoff.getDate() + daysUntilSaturday);
+  kickoff.setHours(kickoffMatch[0], kickoffMatch[1], 0, 0);
+  if (kickoff.getTime() <= now.getTime()) kickoff.setDate(kickoff.getDate() + 7);
+
+  return createWeeklyAvailabilityScheduleForMatchDate(
+    kickoff.toISOString(),
+    kickoffTime,
+    closingTime,
+  );
+}
+
+export function createWeeklyAvailabilityScheduleForMatchDate(
+  matchDateTime: string,
+  kickoffTime: string,
+  closingTime: string,
+): WeeklyAvailabilitySchedule | null {
+  const kickoffMatch = parseTime(kickoffTime);
+  const closingMatch = parseTime(closingTime);
+  const kickoff = new Date(matchDateTime);
+  if (!kickoffMatch || !closingMatch || !Number.isFinite(kickoff.getTime())) return null;
+
+  kickoff.setHours(kickoffMatch[0], kickoffMatch[1], 0, 0);
+  const deadline = new Date(kickoff);
+  deadline.setHours(closingMatch[0], closingMatch[1], 0, 0);
+
+  return {
+    matchDateTime: kickoff.toISOString(),
+    deadline: deadline.toISOString(),
+  };
+}
+
+function parseTime(value: string): [number, number] | null {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/u.exec(value);
+  return match ? [Number(match[1]), Number(match[2])] : null;
 }
 
 export function ensureUpcomingWeeklyAvailabilityRound(
