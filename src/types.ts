@@ -193,3 +193,9 @@ export interface WeeklyAvailabilitySignup {
   response: WeeklyAvailabilityResponse;
   updatedAt: string;
 }
+
+export interface WeeklyAvailabilityDeviceLock {
+  roundId: string;
+  playerId: string;
+  deviceKey: string;
+}

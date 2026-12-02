@@ -1,7 +1,13 @@
-import type {WeeklyAvailabilityResponse, WeeklyAvailabilityRound} from '../types';
+import type {
+  WeeklyAvailabilityDeviceLock,
+  WeeklyAvailabilityResponse,
+  WeeklyAvailabilityRound,
+  WeeklyAvailabilitySignup,
+} from '../types';
 
 const ROUND_STATUSES = new Set(['open', 'closed', 'archived']);
 const RESPONSES = new Set(['coming', 'maybe', 'not_coming']);
+let transientDeviceToken: string | null = null;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -63,6 +69,58 @@ export function sanitizeWeeklyAvailabilityRounds(value: unknown): WeeklyAvailabi
   });
 }
 
+export function sanitizeWeeklyAvailabilitySignups(value: unknown): WeeklyAvailabilitySignup[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  return value.flatMap((entry): WeeklyAvailabilitySignup[] => {
+    if (
+      !isRecord(entry)
+      || !isSafeId(entry.roundId)
+      || !isSafeId(entry.playerId)
+      || !isValidTimestamp(entry.updatedAt)
+      || !isWeeklyAvailabilityResponse(entry.response)
+    ) {
+      return [];
+    }
+    const key = `${entry.roundId}\u0000${entry.playerId}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [{
+      roundId: entry.roundId,
+      playerId: entry.playerId,
+      response: entry.response,
+      updatedAt: entry.updatedAt,
+    }];
+  });
+}
+
+export function sanitizeWeeklyAvailabilityDeviceLocks(value: unknown): WeeklyAvailabilityDeviceLock[] {
+  if (!Array.isArray(value)) return [];
+  const seenDevices = new Set<string>();
+  const seenPlayers = new Set<string>();
+  return value.flatMap((entry): WeeklyAvailabilityDeviceLock[] => {
+    if (
+      !isRecord(entry)
+      || !isSafeId(entry.roundId)
+      || !isSafeId(entry.playerId)
+      || typeof entry.deviceKey !== 'string'
+      || !/^[a-f0-9]{64}$/iu.test(entry.deviceKey)
+    ) {
+      return [];
+    }
+    const device = `${entry.roundId}\u0000${entry.deviceKey}`;
+    const player = `${entry.roundId}\u0000${entry.playerId}`;
+    if (seenDevices.has(device) || seenPlayers.has(player)) return [];
+    seenDevices.add(device);
+    seenPlayers.add(player);
+    return [{
+      roundId: entry.roundId,
+      playerId: entry.playerId,
+      deviceKey: entry.deviceKey.toLowerCase(),
+    }];
+  });
+}
+
 export function isWeeklyAvailabilityResponse(value: unknown): value is WeeklyAvailabilityResponse {
   return typeof value === 'string' && RESPONSES.has(value);
 }
@@ -79,7 +137,12 @@ export function getEffectiveAvailabilityStatus(
 
 export function makeDeviceToken(): string {
   const storageKey = 'rizbandy-weekly-availability-device-v1';
-  const existingToken = window.localStorage.getItem(storageKey);
+  let existingToken: string | null = transientDeviceToken;
+  try {
+    existingToken = window.localStorage.getItem(storageKey) || existingToken;
+  } catch {
+    // Continue with an in-memory token when browser storage is blocked.
+  }
   if (existingToken && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu.test(existingToken)) {
     return existingToken;
   }
@@ -93,7 +156,12 @@ export function makeDeviceToken(): string {
       const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
       return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
     })();
-  window.localStorage.setItem(storageKey, token);
+  transientDeviceToken = token;
+  try {
+    window.localStorage.setItem(storageKey, token);
+  } catch {
+    // The server still enforces the token for this page session.
+  }
   return token;
 }
 

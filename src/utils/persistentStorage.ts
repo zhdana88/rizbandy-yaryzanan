@@ -7,6 +7,8 @@ import {
   LineupMatchState,
   MonthlyPotmAward,
   WeeklyAvailabilityRound,
+  WeeklyAvailabilitySignup,
+  WeeklyAvailabilityDeviceLock,
 } from '../types';
 import { INITIAL_PLAYERS } from '../data/initialPlayers';
 import { DEFAULT_CONFIG } from './rankingCalculator';
@@ -14,7 +16,11 @@ import { ensurePlayerAvatars } from './avatarHelper';
 import { sanitizeMatchHistory } from './motm';
 import { sanitizeMonthlyPotmAwards } from './monthlyAwards';
 import { isValidISODate } from './seasonStats';
-import {sanitizeWeeklyAvailabilityRounds} from './weeklyAvailability';
+import {
+  sanitizeWeeklyAvailabilityDeviceLocks,
+  sanitizeWeeklyAvailabilityRounds,
+  sanitizeWeeklyAvailabilitySignups,
+} from './weeklyAvailability';
 
 // Master unified storage key as requested
 export const GLOBAL_APP_STATE_KEY = 'FOOTBALL_APP_STATE_V1';
@@ -50,6 +56,8 @@ export interface FullAppState {
   potmAwards: MonthlyPotmAward[];
   seasonCutoffDate?: string;
   availabilityRounds: WeeklyAvailabilityRound[];
+  availabilitySignups: WeeklyAvailabilitySignup[];
+  availabilityDeviceLocks: WeeklyAvailabilityDeviceLock[];
 }
 
 function hasValidLineupStructure(value: unknown): value is LineupMatchState {
@@ -206,6 +214,8 @@ export function loadFullAppState(): FullAppState {
       potmAwards: sanitizeMonthlyPotmAwards(master.potmAwards),
       seasonCutoffDate: isValidISODate(master.seasonCutoffDate) ? master.seasonCutoffDate : undefined,
       availabilityRounds: sanitizeWeeklyAvailabilityRounds(master.availabilityRounds),
+      availabilitySignups: sanitizeWeeklyAvailabilitySignups(master.availabilitySignups),
+      availabilityDeviceLocks: sanitizeWeeklyAvailabilityDeviceLocks(master.availabilityDeviceLocks),
     };
   }
 
@@ -247,6 +257,8 @@ export function loadFullAppState(): FullAppState {
     potmAwards: [],
     seasonCutoffDate: undefined,
     availabilityRounds: [],
+    availabilitySignups: [],
+    availabilityDeviceLocks: [],
   };
 
   // If this was first time or had modular data, write to master key for fast next boot
@@ -260,9 +272,21 @@ export function loadFullAppState(): FullAppState {
  */
 export function saveFullAppState(partialState: Partial<FullAppState>): void {
   const current = loadFullAppState();
-  const safePartialState = partialState.matchHistory === undefined
-    ? partialState
-    : { ...partialState, matchHistory: sanitizeMatchHistory(partialState.matchHistory) };
+  const safePartialState: Partial<FullAppState> = {
+    ...partialState,
+    ...(partialState.matchHistory !== undefined
+      ? {matchHistory: sanitizeMatchHistory(partialState.matchHistory)}
+      : {}),
+    ...(partialState.availabilityRounds !== undefined
+      ? {availabilityRounds: sanitizeWeeklyAvailabilityRounds(partialState.availabilityRounds)}
+      : {}),
+    ...(partialState.availabilitySignups !== undefined
+      ? {availabilitySignups: sanitizeWeeklyAvailabilitySignups(partialState.availabilitySignups)}
+      : {}),
+    ...(partialState.availabilityDeviceLocks !== undefined
+      ? {availabilityDeviceLocks: sanitizeWeeklyAvailabilityDeviceLocks(partialState.availabilityDeviceLocks)}
+      : {}),
+  };
   const nextState: FullAppState = {
     ...current,
     ...safePartialState,
@@ -380,6 +404,8 @@ export function clearAllStoredData(): FullAppState {
     lineup: null,
     potmAwards: [],
     availabilityRounds: [],
+    availabilitySignups: [],
+    availabilityDeviceLocks: [],
   };
 
   safeSetJSON(GLOBAL_APP_STATE_KEY, freshState);

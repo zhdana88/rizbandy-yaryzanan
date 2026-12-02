@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
-import { Player, ComputedPlayerStats, RankingConfig, MatchRecord, PlayerPosition, ThemeConfig, WeeklyFinanceSession, MonthlyPotmAward, WeeklyAvailabilityRound, LineupMatchState } from './types';
+import { Player, ComputedPlayerStats, RankingConfig, MatchRecord, PlayerPosition, ThemeConfig, WeeklyFinanceSession, MonthlyPotmAward, WeeklyAvailabilityRound, WeeklyAvailabilitySignup, WeeklyAvailabilityDeviceLock, LineupMatchState } from './types';
 import { INITIAL_PLAYERS } from './data/initialPlayers';
 import {
   buildPlayersForMonth,
@@ -51,7 +51,11 @@ import {
 } from './lib/cloudState';
 import {getSupabaseSetupError, supabase} from './lib/supabase';
 import {autoBalanceTeams} from './utils/teamBalanceCalculator';
-import {sanitizeWeeklyAvailabilityRounds} from './utils/weeklyAvailability';
+import {
+  sanitizeWeeklyAvailabilityDeviceLocks,
+  sanitizeWeeklyAvailabilityRounds,
+  sanitizeWeeklyAvailabilitySignups,
+} from './utils/weeklyAvailability';
 import { 
   loadFullAppState, 
   saveFullAppState, 
@@ -147,6 +151,12 @@ export default function App() {
   const [financeSessions, setFinanceSessions] = useState<WeeklyFinanceSession[]>(() => initialLoadedState.financeSessions);
   const [availabilityRounds, setAvailabilityRounds] = useState<WeeklyAvailabilityRound[]>(
     () => initialLoadedState.availabilityRounds,
+  );
+  const [availabilitySignups, setAvailabilitySignups] = useState<WeeklyAvailabilitySignup[]>(
+    () => initialLoadedState.availabilitySignups,
+  );
+  const [availabilityDeviceLocks, setAvailabilityDeviceLocks] = useState<WeeklyAvailabilityDeviceLock[]>(
+    () => initialLoadedState.availabilityDeviceLocks,
   );
 
   // UI States
@@ -350,6 +360,8 @@ export default function App() {
       setPotmAwards(normalizedState.potmAwards);
       setSeasonCutoffDate(normalizedState.seasonCutoffDate);
       setAvailabilityRounds(normalizedState.availabilityRounds);
+      setAvailabilitySignups(normalizedState.availabilitySignups);
+      setAvailabilityDeviceLocks(normalizedState.availabilityDeviceLocks);
       setCloudRevision((revision) => revision + 1);
       setCloudMissing(false);
       setCloudError('');
@@ -422,6 +434,8 @@ export default function App() {
             setPotmAwards(currentState.potmAwards);
             setSeasonCutoffDate(currentState.seasonCutoffDate);
             setAvailabilityRounds(currentState.availabilityRounds);
+            setAvailabilitySignups(currentState.availabilitySignups);
+            setAvailabilityDeviceLocks(currentState.availabilityDeviceLocks);
             setCloudRevision((revision) => revision + 1);
             setCloudMissing(false);
             setCloudError('');
@@ -511,6 +525,10 @@ export default function App() {
     saveFullAppState({availabilityRounds});
   }, [availabilityRounds]);
 
+  useEffect(() => {
+    saveFullAppState({availabilitySignups, availabilityDeviceLocks});
+  }, [availabilityDeviceLocks, availabilitySignups]);
+
   // Android WebView & Browser Background lifecycle hook: guaranteed flush
   useEffect(() => {
     const unregister = registerBackgroundSaveHooks(() => ({
@@ -522,9 +540,11 @@ export default function App() {
       potmAwards,
       seasonCutoffDate,
       availabilityRounds,
+      availabilitySignups,
+      availabilityDeviceLocks,
     }));
     return unregister;
-  }, [players, config, themeConfig, matchHistory, financeSessions, potmAwards, seasonCutoffDate, availabilityRounds]);
+  }, [players, config, themeConfig, matchHistory, financeSessions, potmAwards, seasonCutoffDate, availabilityRounds, availabilitySignups, availabilityDeviceLocks]);
 
   const showToast = useCallback((text: string, type: 'success' | 'error' = 'success') => {
     setToastMessage({ text, type });
@@ -541,6 +561,31 @@ export default function App() {
   const updateConfig = useCallback<React.Dispatch<React.SetStateAction<RankingConfig>>>((nextConfig) => {
     if (requireAdmin()) setConfig(nextConfig);
   }, [requireAdmin]);
+
+  const handleFallbackAvailabilitySignup = useCallback((
+    signup: WeeklyAvailabilitySignup,
+    deviceKey?: string,
+  ) => {
+    const nextSignups = sanitizeWeeklyAvailabilitySignups([
+      ...availabilitySignups.filter((entry) => (
+        entry.roundId !== signup.roundId || entry.playerId !== signup.playerId
+      )),
+      signup,
+    ]);
+    const nextDeviceLocks = deviceKey
+      ? sanitizeWeeklyAvailabilityDeviceLocks([
+        ...availabilityDeviceLocks.filter((entry) => entry.roundId !== signup.roundId
+          || (entry.playerId !== signup.playerId && entry.deviceKey !== deviceKey)),
+        {roundId: signup.roundId, playerId: signup.playerId, deviceKey},
+      ])
+      : availabilityDeviceLocks;
+    setAvailabilitySignups(nextSignups);
+    if (deviceKey) setAvailabilityDeviceLocks(nextDeviceLocks);
+    saveFullAppState({
+      availabilitySignups: nextSignups,
+      ...(deviceKey ? {availabilityDeviceLocks: nextDeviceLocks} : {}),
+    });
+  }, [availabilityDeviceLocks, availabilitySignups]);
 
   const updateThemeConfig = useCallback<React.Dispatch<React.SetStateAction<ThemeConfig>>>((nextTheme) => {
     if (requireAdmin()) setThemeConfig(nextTheme);
@@ -614,13 +659,15 @@ export default function App() {
         potmAwards,
         seasonCutoffDate,
         availabilityRounds,
+        availabilitySignups,
+        availabilityDeviceLocks,
       });
       showToast('هەموو داتاکان (یاریزانان، نمرەکان، پێکهاتە و دارایی) بە مسۆگەری لە مۆبایل و براوزەر پاشەکەوت کران! ✅');
       confetti({ particleCount: 35, spread: 60, origin: { y: 0.8 } });
     } catch (e) {
       showToast('هەڵە لە پاشەکەوتکردنی داتاکان', 'error');
     }
-  }, [availabilityRounds, config, financeSessions, matchHistory, players, potmAwards, requireAdmin, seasonCutoffDate, showToast, themeConfig]);
+  }, [availabilityDeviceLocks, availabilityRounds, availabilitySignups, config, financeSessions, matchHistory, players, potmAwards, requireAdmin, seasonCutoffDate, showToast, themeConfig]);
 
   // Batch Rating Save Handler
   const handleSaveBatchRatings = useCallback((updatedPlayers: Player[]) => {
@@ -648,6 +695,8 @@ export default function App() {
         potmAwards,
         seasonCutoffDate,
         availabilityRounds,
+        availabilitySignups,
+        availabilityDeviceLocks,
       };
       const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -660,7 +709,7 @@ export default function App() {
     } catch (e) {
       showToast('نەتوانرا فایلی باکئەپ دابەزێنرێت', 'error');
     }
-  }, [availabilityRounds, config, financeSessions, matchHistory, players, potmAwards, requireAdmin, seasonCutoffDate, showToast, themeConfig]);
+  }, [availabilityDeviceLocks, availabilityRounds, availabilitySignups, config, financeSessions, matchHistory, players, potmAwards, requireAdmin, seasonCutoffDate, showToast, themeConfig]);
 
   // Import JSON Backup
   const handleImportBackupJSON = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
@@ -681,7 +730,7 @@ export default function App() {
         if (!data || typeof data !== 'object' || Array.isArray(data)) {
           throw new Error('Backup must contain a JSON object.');
         }
-        const recognizedSections = ['players', 'config', 'themeConfig', 'matchHistory', 'financeSessions', 'lineup', 'potmAwards', 'seasonCutoffDate', 'availabilityRounds'];
+        const recognizedSections = ['players', 'config', 'themeConfig', 'matchHistory', 'financeSessions', 'lineup', 'potmAwards', 'seasonCutoffDate', 'availabilityRounds', 'availabilitySignups', 'availabilityDeviceLocks'];
         if (!recognizedSections.some((key) => Object.prototype.hasOwnProperty.call(data, key))) {
           throw new Error('Backup does not contain any app-state sections.');
         }
@@ -701,6 +750,8 @@ export default function App() {
           (data.seasonCutoffDate !== undefined && data.seasonCutoffDate !== null && !isValidISODate(data.seasonCutoffDate)) ||
           (data.availabilityRounds !== undefined && !Array.isArray(data.availabilityRounds)) ||
           (Array.isArray(data.availabilityRounds) && normalizedAvailabilityRounds?.length !== data.availabilityRounds.length) ||
+          (data.availabilitySignups !== undefined && !Array.isArray(data.availabilitySignups)) ||
+          (data.availabilityDeviceLocks !== undefined && !Array.isArray(data.availabilityDeviceLocks)) ||
           (data.lineup !== undefined && data.lineup !== null && !normalizedLineup)
         ) {
           throw new Error('Backup contains an invalid app-state section.');
@@ -732,6 +783,12 @@ export default function App() {
         }
         if (data.availabilityRounds !== undefined) {
           setAvailabilityRounds(normalizedAvailabilityRounds || []);
+        }
+        if (data.availabilitySignups !== undefined) {
+          setAvailabilitySignups(sanitizeWeeklyAvailabilitySignups(data.availabilitySignups));
+        }
+        if (data.availabilityDeviceLocks !== undefined) {
+          setAvailabilityDeviceLocks(sanitizeWeeklyAvailabilityDeviceLocks(data.availabilityDeviceLocks));
         }
 
         showToast('هەموو داتاکانی فایلی باکئەپ بە سەرکەوتوویی گەڕێندرانەوە! ✅');
@@ -1195,6 +1252,8 @@ export default function App() {
     setPotmAwards(fresh.potmAwards);
     setSeasonCutoffDate(fresh.seasonCutoffDate);
     setAvailabilityRounds(fresh.availabilityRounds);
+    setAvailabilitySignups(fresh.availabilitySignups);
+    setAvailabilityDeviceLocks(fresh.availabilityDeviceLocks);
     setIsResetModalOpen(false);
     showToast('داتاکان و وێنەی هەموو یاریزانەکان بە سەرکەوتوویی گەڕێنرانەوە بۆ دۆخی بنەڕەتی خولەکە');
   };
@@ -1496,8 +1555,10 @@ export default function App() {
               rawPlayers={players}
               matchHistory={seasonMatches}
               rounds={availabilityRounds}
+              availabilitySignups={availabilitySignups}
               sharedRoundId={sharedAvailabilityRoundId}
               onRoundsChange={handleAvailabilityRoundsChange}
+              onFallbackSignup={handleFallbackAvailabilitySignup}
               onApplySquad={handleApplyAvailabilitySquad}
             />
           </Suspense>

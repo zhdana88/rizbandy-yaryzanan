@@ -181,7 +181,9 @@ Set `SUPABASE_SERVICE_ROLE_KEY` in the server environment alongside
 `SUPABASE_URL` / `SUPABASE_ANON_KEY` (or the existing `VITE_` aliases). The
 same-origin `/api/motm` handler is available through both `api/motm.ts` (Vercel) and
 `functions/api/motm.ts` (Cloudflare Pages). Do not deploy the frontend voting
-path until the SQL migration and server secret are configured.
+path until the MOTM migrations and server secret are configured. Weekly
+availability can use the same server secret and existing `app_state` fallback
+when its optional signup-table migration is absent.
 
 ## Weekly match availability and squad selection
 
@@ -199,8 +201,13 @@ review recent participation/rest suggestions and position coverage, and copy a
 final squad announcement. Applying an even squad of 12–20 players creates the
 existing 6v6 lineup with its configured substitutes and saves it through the
 normal lineup/cloud state path. Past rounds and responses remain available as
-the attendance archive. Apply the weekly availability migration above before
-using sign-up links; local Vite-only development does not provide Supabase.
+the attendance archive. The dedicated signup table/RPC is preferred when the
+weekly migration is installed. If it is unavailable, the existing `/api/motm`
+server route stores responses and keyed device-lock hashes in the existing
+shared `app_state` row, so no additional database table or migration is needed.
+This server fallback uses the same Supabase server credentials already used by
+the MOTM route. If neither remote path is reachable, the response is saved on
+the current browser and clearly marked as not yet received by the admin.
 
 ## Cloudflare AI Gateway (Workers AI)
 
@@ -281,9 +288,23 @@ repository ignores `.env` and `.env.*` except `.env.example`.
    (and Preview if you use it):
    - `VITE_SUPABASE_URL`
    - `VITE_SUPABASE_ANON_KEY`
-5. Deploy, then add the resulting Vercel domain to Supabase's Site URL and
-   allowed redirect URLs. Trigger a redeploy after changing Vercel environment
-   variables; Vite embeds them at build time.
+   - `SUPABASE_SERVICE_ROLE_KEY` (server-only; required by `/api/motm` for MOTM
+     and the weekly availability `app_state` fallback; never prefix it with
+     `VITE_`)
+5. Deploy from the linked Git repository, or use the Vercel CLI after linking
+   the project and adding its environment variables:
+
+   ```powershell
+   npx vercel link
+   npx vercel --prod
+   ```
+
+   To add the server secret through the CLI, run
+   `npx vercel env add SUPABASE_SERVICE_ROLE_KEY production` and paste it at
+   the prompt. A normal `git push` to the connected production branch also
+   triggers a deployment. Then add the resulting Vercel domain to Supabase's
+   Site URL and allowed redirect URLs. Trigger a redeploy after changing
+   Vercel environment variables; Vite embeds browser values at build time.
 6. Push future commits to `main` for automatic production deployments. Pull
    requests/other branches can use Vercel Preview deployments.
 
@@ -295,14 +316,20 @@ repository ignores `.env` and `.env.*` except `.env.example`.
   variables. Never add a service-role key.
 - [ ] Apply all Supabase migrations, disable public sign-ups, and verify that
   only the intended owner UUID is in `app_admins`.
+- [ ] The weekly signup table/RPC migration is recommended for the primary
+  response store; if it is not installed, `/api/motm` uses the existing
+  `app_state` row as a fallback. The fallback route requires the server-only
+  `SUPABASE_SERVICE_ROLE_KEY` on Vercel; the direct table/RPC path uses the
+  public Supabase client and its configured permissions.
 - [ ] Test as a signed-out visitor that reads work and edits are unavailable;
   test as the owner that edits persist. RLS must reject writes by other users.
 - [ ] Keep finance records and notes non-sensitive: the entire app-state row,
   including finance data, is intentionally publicly readable.
 - [ ] Configure the Supabase production Site URL, redirect allowlist, and
   trusted SMTP; configure Preview URLs only if using preview sign-in.
-- [ ] Set the two required Vercel environment variables for every environment
-  you deploy, then redeploy after changing them.
+- [ ] Set the two browser `VITE_SUPABASE_*` variables and server-only
+  `SUPABASE_SERVICE_ROLE_KEY` for every environment you deploy, then redeploy
+  after changing them.
 - [ ] Verify the production URL on mobile and desktop, confirm browser security
   headers are present, and export a backup before the first live edit.
 

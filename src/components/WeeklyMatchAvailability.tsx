@@ -17,6 +17,7 @@ import {
 import {
   adminUpdateWeeklyAvailability,
   fetchWeeklyAvailabilitySignups,
+  isWeeklyAvailabilityRejected,
   subscribeToWeeklyAvailabilitySignups,
   submitWeeklyAvailability,
 } from '../utils/weeklyAvailabilityApi';
@@ -28,8 +29,10 @@ interface WeeklyMatchAvailabilityProps {
   rawPlayers: Player[];
   matchHistory: MatchRecord[];
   rounds: WeeklyAvailabilityRound[];
+  availabilitySignups: WeeklyAvailabilitySignup[];
   sharedRoundId?: string;
   onRoundsChange: (rounds: WeeklyAvailabilityRound[]) => void;
+  onFallbackSignup: (signup: WeeklyAvailabilitySignup, deviceKey?: string) => void;
   onApplySquad: (round: WeeklyAvailabilityRound) => void;
 }
 
@@ -107,8 +110,13 @@ function getDevicePlayerLock(roundId: string): string | null {
   }
 }
 
-function saveDevicePlayerLock(roundId: string, playerId: string): void {
-  localStorage.setItem(availabilityDeviceLockKey(roundId), playerId);
+function saveDevicePlayerLock(roundId: string, playerId: string): boolean {
+  try {
+    localStorage.setItem(availabilityDeviceLockKey(roundId), playerId);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = ({
@@ -117,8 +125,10 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
   rawPlayers,
   matchHistory,
   rounds,
+  availabilitySignups,
   sharedRoundId,
   onRoundsChange,
+  onFallbackSignup,
   onApplySquad,
 }) => {
   const sortedRounds = useMemo(
@@ -157,6 +167,21 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
   const rawPlayerMap = useMemo(() => new Map(rawPlayers.map((player) => [player.id, player])), [rawPlayers]);
   const signupByPlayer = useMemo(() => new Map(signups.map((signup) => [signup.playerId, signup])), [signups]);
 
+  function mergeSignups(
+    current: WeeklyAvailabilitySignup[],
+    incoming: WeeklyAvailabilitySignup[],
+  ): WeeklyAvailabilitySignup[] {
+    const merged = new Map(current.map((entry) => [entry.playerId, entry]));
+    incoming.forEach((entry) => {
+      if (entry.roundId !== selectedRound?.id) return;
+      const currentEntry = merged.get(entry.playerId);
+      if (!currentEntry || Date.parse(entry.updatedAt) >= Date.parse(currentEntry.updatedAt)) {
+        merged.set(entry.playerId, entry);
+      }
+    });
+    return [...merged.values()];
+  }
+
   useEffect(() => {
     const interval = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(interval);
@@ -187,7 +212,7 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
     }
 
     let active = true;
-    setSignups([]);
+    setSignups(availabilitySignups.filter((entry) => entry.roundId === selectedRound.id));
     setLoadedRoundId('');
     setSignupsLoading(true);
     setCloudError('');
@@ -215,20 +240,19 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
     void fetchWeeklyAvailabilitySignups(selectedRound.id).then((entries) => {
       if (!active) return;
       setSignups((current) => {
-        const merged = new Map<string, WeeklyAvailabilitySignup>(
-          current.map((entry) => [entry.playerId, entry]),
-        );
-        entries.forEach((entry) => {
-          const currentEntry = merged.get(entry.playerId);
-          if (!currentEntry || Date.parse(entry.updatedAt) >= Date.parse(currentEntry.updatedAt)) {
-            merged.set(entry.playerId, entry);
-          }
-        });
-        return [...merged.values()];
+        return mergeSignups(current, [...availabilitySignups, ...entries]);
       });
       setLoadedRoundId(selectedRound.id);
     }).catch((error: unknown) => {
-      if (active) setCloudError(error instanceof Error ? error.message : 'نەتوانرا وەڵامەکانی بەشداری بخوێندرێنەوە.');
+      if (!active) return;
+      setSignups((current) => mergeSignups(
+        current,
+        availabilitySignups.filter((entry) => entry.roundId === selectedRound.id),
+      ));
+      setLoadedRoundId(selectedRound.id);
+      setCloudError(error instanceof Error
+        ? `خشتەی cloud بەردەست نییە؛ وەڵامە هاوبەشەکان لە app_state دەخوێندرێنەوە. ${error.message}`
+        : 'خشتەی cloud بەردەست نییە؛ وەڵامە هاوبەشەکان لە app_state دەخوێندرێنەوە.');
     }).finally(() => {
       if (active) {
         setSignupsLoading(false);
@@ -240,6 +264,14 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
       unsubscribe();
     };
   }, [selectedRound?.id]);
+
+  useEffect(() => {
+    if (!selectedRound) return;
+    const fallbackSignups = availabilitySignups.filter((entry) => entry.roundId === selectedRound.id);
+    if (fallbackSignups.length > 0) {
+      setSignups((current) => mergeSignups(current, fallbackSignups));
+    }
+  }, [availabilitySignups, selectedRound?.id]);
 
   useEffect(() => {
     if (!isAdmin || !selectedRound || loadedRoundId !== selectedRound.id) return;
@@ -383,13 +415,51 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
     }
     setIsSubmitting(true);
     setAnnouncementStatus('');
+    setCloudError('');
+    const previousSignup = signupByPlayer.get(selectedPlayerId);
+    const optimisticSignup: WeeklyAvailabilitySignup = {
+      roundId: selectedRound.id,
+      playerId: selectedPlayerId,
+      response: responseChoice,
+      updatedAt: new Date().toISOString(),
+    };
+    setSignups((current) => mergeSignups(current, [optimisticSignup]));
+    setAnnouncementStatus('وەڵامەکەت دەگەیەنرێت...');
     try {
       const token = makeDeviceToken();
-      await submitWeeklyAvailability(selectedRound.id, selectedPlayerId, responseChoice, token);
+      const hasAppStateResponses = availabilitySignups.some((entry) => entry.roundId === selectedRound.id);
+      const result = await submitWeeklyAvailability(
+        selectedRound.id,
+        selectedPlayerId,
+        responseChoice,
+        token,
+        hasAppStateResponses,
+      );
+      setSignups((current) => mergeSignups(current, [result.signup]));
+      if (result.source === 'app_state') {
+        onFallbackSignup(result.signup, result.deviceKey);
+      }
       saveDevicePlayerLock(selectedRound.id, selectedPlayerId);
-      setAnnouncementStatus('وەڵامەکەت بە سەرکەوتوویی تۆمار کرا.');
+      setAnnouncementStatus(result.source === 'app_state'
+        ? 'وەڵامەکەت تۆمار کرا و لە داتای هاوبەشی app_state پاشەکەوت کرا.'
+        : 'وەڵامەکەت بە سەرکەوتوویی تۆمار کرا.');
     } catch (error) {
-      setAnnouncementStatus(error instanceof Error ? error.message : 'تۆمارکردنی وەڵام سەرکەوتوو نەبوو.');
+      const isServerRejection = isWeeklyAvailabilityRejected(error);
+      if (!isServerRejection) {
+        setAnnouncementStatus('');
+        onFallbackSignup(optimisticSignup);
+        saveDevicePlayerLock(selectedRound.id, selectedPlayerId);
+        setCloudError('وەڵامەکەت تەنها لەم ئامێرەدا پاشەکەوت کرا؛ بەهۆی نەبوونی پەیوەندی cloud، بەڕێوەبەر هێشتا وەڵامەکەت وەرنەگرتووە.');
+      } else {
+        setSignups((current) => {
+          const withoutOptimistic = current.filter((entry) => (
+            entry.roundId !== selectedRound.id || entry.playerId !== selectedPlayerId
+          ));
+          return previousSignup ? [...withoutOptimistic, previousSignup] : withoutOptimistic;
+        });
+        setAnnouncementStatus('');
+        setCloudError(error instanceof Error ? error.message : 'تۆمارکردنی وەڵام ڕەتکرایەوە.');
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -398,7 +468,9 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
   async function handleAdminCorrection(playerId: string, response: WeeklyAvailabilityResponse): Promise<void> {
     if (!isAdmin || !selectedRound) return;
     try {
-      await adminUpdateWeeklyAvailability(selectedRound.id, playerId, response);
+      const result = await adminUpdateWeeklyAvailability(selectedRound.id, playerId, response);
+      setSignups((current) => mergeSignups(current, [result.signup]));
+      if (result.source === 'app_state') onFallbackSignup(result.signup, result.deviceKey);
       setAnnouncementStatus('وەڵامی یاریزان بەڕێوەبەرایەتی چاک کرایەوە.');
     } catch (error) {
       setAnnouncementStatus(error instanceof Error ? error.message : 'چاککردنەوەی وەڵام سەرکەوتوو نەبوو.');

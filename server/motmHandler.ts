@@ -221,6 +221,231 @@ async function hashDeviceToken(deviceToken: string): Promise<string> {
   return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+async function hashAvailabilityDeviceToken(
+  roundId: string,
+  deviceToken: string,
+  serviceKey: string,
+): Promise<string> {
+  const key = await globalThis.crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(serviceKey),
+    {name: 'HMAC', hash: 'SHA-256'},
+    false,
+    ['sign'],
+  );
+  const signature = await globalThis.crypto.subtle.sign(
+    'HMAC',
+    key,
+    new TextEncoder().encode(`${roundId}:${deviceToken}`),
+  );
+  return Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+interface SharedStateRow {
+  state: JsonRecord;
+  updatedAt: string;
+}
+
+async function getSharedStateRow(url: string, serviceKey: string): Promise<SharedStateRow> {
+  const query = new URL(`${url}/rest/v1/app_state`);
+  query.searchParams.set('id', 'eq.default');
+  query.searchParams.set('select', 'state,updated_at');
+  const rows = await fetchBackendJson(query.toString(), serviceKey);
+  if (!Array.isArray(rows) || !isRecord(rows[0]) ||
+    !isRecord(rows[0].state) || typeof rows[0].updated_at !== 'string') {
+    throw new HandlerError(503, 'shared_state_unavailable');
+  }
+  return {state: rows[0].state, updatedAt: rows[0].updated_at};
+}
+
+function isAvailabilityResponse(value: unknown): value is 'coming' | 'maybe' | 'not_coming' {
+  return value === 'coming' || value === 'maybe' || value === 'not_coming';
+}
+
+function isAvailabilityRoundOpen(state: JsonRecord, roundId: string): boolean {
+  if (!Array.isArray(state.availabilityRounds)) {
+    throw new HandlerError(503, 'shared_state_unavailable');
+  }
+  const round = state.availabilityRounds.find((entry) => isRecord(entry) && entry.id === roundId);
+  if (!isRecord(round)) throw new HandlerError(404, 'round_not_found');
+  if (round.status !== 'open') throw new HandlerError(409, 'closed');
+  if (typeof round.deadline !== 'string' || !Number.isFinite(Date.parse(round.deadline))) {
+    throw new HandlerError(409, 'invalid_round_deadline');
+  }
+  if (Date.parse(round.deadline) <= Date.now()) throw new HandlerError(409, 'expired');
+  return true;
+}
+
+function isPlayerInSharedState(state: JsonRecord, playerId: string): boolean {
+  return Array.isArray(state.players) &&
+    state.players.some((player) => isRecord(player) && player.id === playerId);
+}
+
+function parseAvailabilitySignups(state: JsonRecord): JsonRecord[] {
+  if (!Array.isArray(state.availabilitySignups)) return [];
+  return state.availabilitySignups.filter((entry) =>
+    isRecord(entry) &&
+    isSafeId(entry.roundId) &&
+    isSafeId(entry.playerId) &&
+    isAvailabilityResponse(entry.response) &&
+    typeof entry.updatedAt === 'string',
+  ) as JsonRecord[];
+}
+
+function parseAvailabilityLocks(state: JsonRecord): JsonRecord[] {
+  if (!Array.isArray(state.availabilityDeviceLocks)) return [];
+  return state.availabilityDeviceLocks.filter((entry) =>
+    isRecord(entry) &&
+    isSafeId(entry.roundId) &&
+    isSafeId(entry.playerId) &&
+    typeof entry.deviceKey === 'string' &&
+    /^[a-f0-9]{64}$/iu.test(entry.deviceKey),
+  ) as JsonRecord[];
+}
+
+async function updateFallbackAvailability(
+  url: string,
+  serviceKey: string,
+  input: {
+    roundId: string;
+    playerId: string;
+    response: 'coming' | 'maybe' | 'not_coming';
+    deviceToken?: string;
+    admin?: boolean;
+  },
+): Promise<{signup: JsonRecord; deviceKey?: string}> {
+  const deviceKey = input.deviceToken
+    ? await hashAvailabilityDeviceToken(input.roundId, input.deviceToken, serviceKey)
+    : undefined;
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const row = await getSharedStateRow(url, serviceKey);
+    const state = row.state;
+    if (input.admin) {
+      if (!Array.isArray(state.availabilityRounds) ||
+        !state.availabilityRounds.some((entry) => isRecord(entry) && entry.id === input.roundId)) {
+        throw new HandlerError(404, 'round_not_found');
+      }
+    } else {
+      isAvailabilityRoundOpen(state, input.roundId);
+    }
+    if (!isPlayerInSharedState(state, input.playerId)) {
+      throw new HandlerError(400, 'unknown_player');
+    }
+
+    const signups = parseAvailabilitySignups(state);
+    const locks = parseAvailabilityLocks(state);
+    const existingSignup = signups.find((entry) => (
+      entry.roundId === input.roundId && entry.playerId === input.playerId
+    ));
+    if (input.admin && !existingSignup) {
+      throw new HandlerError(404, 'signup_not_found');
+    }
+    if (input.deviceToken && deviceKey) {
+      const playerLock = locks.find((entry) => (
+        entry.roundId === input.roundId && entry.playerId === input.playerId
+      ));
+      if (playerLock && playerLock.deviceKey !== deviceKey) {
+        throw new HandlerError(409, 'player_locked');
+      }
+      const deviceLock = locks.find((entry) => (
+        entry.roundId === input.roundId && entry.deviceKey === deviceKey
+      ));
+      if (deviceLock && deviceLock.playerId !== input.playerId) {
+        throw new HandlerError(409, 'device_locked');
+      }
+    }
+
+    const updatedAt = new Date(Math.max(Date.now(), Date.parse(row.updatedAt) + 1)).toISOString();
+    const signup = {
+      roundId: input.roundId,
+      playerId: input.playerId,
+      response: input.response,
+      updatedAt,
+    };
+    const nextSignups = existingSignup
+      ? signups.map((entry) => (
+        entry.roundId === input.roundId && entry.playerId === input.playerId ? signup : entry
+      ))
+      : [...signups, signup];
+    const nextLocks = input.deviceToken && deviceKey
+      ? [
+        ...locks.filter((entry) => !(
+          entry.roundId === input.roundId &&
+          (entry.playerId === input.playerId || entry.deviceKey === deviceKey)
+        )),
+        {roundId: input.roundId, playerId: input.playerId, deviceKey},
+      ]
+      : locks;
+    const nextState: JsonRecord = {
+      ...state,
+      availabilitySignups: nextSignups,
+      availabilityDeviceLocks: nextLocks,
+    };
+    const updateUrl = new URL(`${url}/rest/v1/app_state`);
+    updateUrl.searchParams.set('id', 'eq.default');
+    updateUrl.searchParams.set('updated_at', `eq.${row.updatedAt}`);
+    const result = await fetchBackendJson(updateUrl.toString(), serviceKey, {
+      method: 'PATCH',
+      headers: {Prefer: 'return=representation'},
+      body: JSON.stringify({
+        state: nextState,
+        updated_at: updatedAt,
+      }),
+    });
+    if (Array.isArray(result) && result.length > 0) {
+      return {signup, ...(deviceKey ? {deviceKey} : {})};
+    }
+  }
+  throw new HandlerError(409, 'state_conflict');
+}
+
+async function handleFallbackAvailabilitySubmit(
+  body: JsonRecord,
+  url: string,
+  serviceKey: string,
+): Promise<Response> {
+  const roundId = body.roundId;
+  const playerId = body.playerId;
+  const response = body.response;
+  const deviceToken = body.deviceToken;
+  if (!isSafeId(roundId) || !isSafeId(playerId) || !isAvailabilityResponse(response) ||
+    typeof deviceToken !== 'string' ||
+    !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu.test(deviceToken)) {
+    throw new HandlerError(400, 'invalid_availability');
+  }
+  const result = await updateFallbackAvailability(url, serviceKey, {
+    roundId,
+    playerId,
+    response,
+    deviceToken,
+  });
+  return jsonResponse(200, result);
+}
+
+async function handleFallbackAvailabilityAdminUpdate(
+  request: Request,
+  body: JsonRecord,
+  url: string,
+  anonKey: string,
+  serviceKey: string,
+): Promise<Response> {
+  await authorizeSuperAdmin(request, url, anonKey, serviceKey);
+  const roundId = body.roundId;
+  const playerId = body.playerId;
+  const response = body.response;
+  if (!isSafeId(roundId) || !isSafeId(playerId) || !isAvailabilityResponse(response)) {
+    throw new HandlerError(400, 'invalid_availability');
+  }
+  const result = await updateFallbackAvailability(url, serviceKey, {
+    roundId,
+    playerId,
+    response,
+    admin: true,
+  });
+  return jsonResponse(200, result);
+}
+
 function parsePublicSummary(value: unknown): JsonRecord {
   if (!isRecord(value) ||
     !isSafeId(value.matchId) ||
@@ -502,6 +727,12 @@ export async function handleMotmRequest(
     }
     if (body.action === 'vote') {
       return await handlePublicVote(body, url, serviceKey);
+    }
+    if (body.action === 'availability-submit') {
+      return await handleFallbackAvailabilitySubmit(body, url, serviceKey);
+    }
+    if (body.action === 'availability-admin-update') {
+      return await handleFallbackAvailabilityAdminUpdate(request, body, url, anonKey, serviceKey);
     }
     return await handleAdminAction(request, body, url, anonKey, serviceKey);
   } catch (error) {

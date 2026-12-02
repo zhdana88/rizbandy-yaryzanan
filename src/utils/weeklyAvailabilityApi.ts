@@ -1,6 +1,23 @@
 import {supabase} from '../lib/supabase';
 import type {WeeklyAvailabilityResponse, WeeklyAvailabilitySignup} from '../types';
 
+export interface WeeklyAvailabilitySubmission {
+  signup: WeeklyAvailabilitySignup;
+  source: 'table' | 'app_state';
+  deviceKey?: string;
+}
+
+class WeeklyAvailabilityRejectedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'WeeklyAvailabilityRejectedError';
+  }
+}
+
+export function isWeeklyAvailabilityRejected(error: unknown): boolean {
+  return error instanceof WeeklyAvailabilityRejectedError;
+}
+
 function getClient() {
   if (!supabase) {
     throw new Error('پەیوەندی cloud بۆ تۆمارکردنی بەشداری ڕێکنەخراوە.');
@@ -31,9 +48,105 @@ function getSubmitError(code: unknown): Error {
     unknown_player: 'یاریزانی هەڵبژێردراو لە لیستی یاریزاناندا نەدۆزرایەوە.',
     round_not_found: 'خولی تۆمارکردنی هەفتانە نەدۆزرایەوە.',
     invalid_round_deadline: 'کاتی داخستنی خولەکە دروست نییە.',
+    server_config_missing: 'خزمەتگوزاری cloud بۆ پاشەکەوتکردن ڕێکنەخراوە؛ تکایە بەڕێوەبەر ئاگادار بکەوە.',
+    shared_state_unavailable: 'داتای هاوبەشی یاری بەردەست نییە؛ تکایە دواتر هەوڵ بدەرەوە.',
+    state_conflict: 'هەمان کات داتایەکی تر نوێ کراوەتەوە؛ تکایە جارێکی تر هەوڵ بدەرەوە.',
+    invalid_availability: 'زانیاری بەشداری دروست نییە.',
+    signup_not_found: 'وەڵامی بەشداری بۆ چاککردنەوە نەدۆزرایەوە.',
   };
   const key = typeof code === 'string' ? code : '';
   return new Error(messages[key] || 'نەتوانرا وەڵامی بەشداری لە cloud تۆمار بکرێت.');
+}
+
+function parseFallbackSignup(value: unknown): WeeklyAvailabilitySubmission {
+  if (
+    typeof value !== 'object'
+    || value === null
+    || Array.isArray(value)
+    || !('signup' in value)
+  ) {
+    throw new Error('وەڵامی پاشەکەوتکردنی cloud شێوەی دروستی نییە.');
+  }
+  const signupValue = value.signup;
+  if (
+    typeof signupValue !== 'object'
+    || signupValue === null
+    || Array.isArray(signupValue)
+    || !('roundId' in signupValue)
+    || !('playerId' in signupValue)
+    || !('response' in signupValue)
+    || !('updatedAt' in signupValue)
+    || typeof signupValue.roundId !== 'string'
+    || typeof signupValue.playerId !== 'string'
+    || (signupValue.response !== 'coming' && signupValue.response !== 'maybe' && signupValue.response !== 'not_coming')
+    || typeof signupValue.updatedAt !== 'string'
+  ) {
+    throw new Error('وەڵامی بەشداری پاشەکەوت نەکرا؛ داتای cloud دروست نییە.');
+  }
+  const deviceKey = 'deviceKey' in value && typeof value.deviceKey === 'string'
+    && /^[a-f0-9]{64}$/iu.test(value.deviceKey)
+    ? value.deviceKey.toLowerCase()
+    : undefined;
+  return {
+    signup: {
+      roundId: signupValue.roundId,
+      playerId: signupValue.playerId,
+      response: signupValue.response,
+      updatedAt: signupValue.updatedAt,
+    },
+    source: 'app_state',
+    ...(deviceKey ? {deviceKey} : {}),
+  };
+}
+
+async function requestFallback(
+  action: 'availability-submit' | 'availability-admin-update',
+  body: Record<string, unknown>,
+  accessToken?: string,
+): Promise<unknown> {
+  let response: Response;
+  try {
+    response = await fetch('/api/motm', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...(accessToken ? {Authorization: `Bearer ${accessToken}`} : {}),
+      },
+      body: JSON.stringify({action, ...body}),
+    });
+  } catch {
+    throw new Error('پەیوەندی cloud سەرکەوتوو نەبوو؛ وەڵام بۆ بەڕێوەبەر نەنێردرا.');
+  }
+  let result: unknown;
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error(`خزمەتگوزاری cloud وەڵامی دروستی نەدا (HTTP ${response.status}).`);
+  }
+  if (!response.ok) {
+    const errorCode = typeof result === 'object' && result !== null && !Array.isArray(result)
+      && 'error' in result
+      ? result.error
+      : undefined;
+    const message = getSubmitError(errorCode).message;
+    if ([
+      'closed',
+      'expired',
+      'device_locked',
+      'player_locked',
+      'unknown_player',
+      'round_not_found',
+      'invalid_round_deadline',
+      'invalid_availability',
+      'signup_not_found',
+    ].includes(typeof errorCode === 'string' ? errorCode : '')) {
+      throw new WeeklyAvailabilityRejectedError(message);
+    }
+    throw new Error(message);
+  }
+  return result;
 }
 
 export async function fetchWeeklyAvailabilitySignups(roundId: string): Promise<WeeklyAvailabilitySignup[]> {
@@ -52,40 +165,81 @@ export async function submitWeeklyAvailability(
   playerId: string,
   response: WeeklyAvailabilityResponse,
   deviceToken: string,
-): Promise<void> {
-  const {data, error} = await getClient().rpc('weekly_availability_submit', {
-    p_round_id: roundId,
-    p_player_id: playerId,
-    p_response: response,
-    p_device_token: deviceToken,
-  });
-  if (error) throw error;
-  if (
-    typeof data !== 'object'
-    || data === null
-    || Array.isArray(data)
-    || !('ok' in data)
-    || data.ok !== true
-  ) {
-    const result = typeof data === 'object' && data !== null && !Array.isArray(data)
-      ? data as Record<string, unknown>
-      : {};
-    throw getSubmitError(result.error);
+  useAppStateFallback = false,
+): Promise<WeeklyAvailabilitySubmission> {
+  if (supabase && !useAppStateFallback) {
+    try {
+      const {data, error} = await supabase.rpc('weekly_availability_submit', {
+        p_round_id: roundId,
+        p_player_id: playerId,
+        p_response: response,
+        p_device_token: deviceToken,
+      });
+      if (error) throw error;
+      if (
+        typeof data === 'object'
+        && data !== null
+        && !Array.isArray(data)
+        && 'ok' in data
+        && data.ok === true
+      ) {
+        return {
+          source: 'table',
+          signup: {roundId, playerId, response, updatedAt: new Date().toISOString()},
+        };
+      }
+      const result = typeof data === 'object' && data !== null && !Array.isArray(data)
+        ? data as Record<string, unknown>
+        : {};
+      throw new WeeklyAvailabilityRejectedError(getSubmitError(result.error).message);
+    } catch (error) {
+      if (error instanceof WeeklyAvailabilityRejectedError) throw error;
+    }
   }
+
+  const result = await requestFallback('availability-submit', {
+    roundId,
+    playerId,
+    response,
+    deviceToken,
+  });
+  return parseFallbackSignup(result);
 }
 
 export async function adminUpdateWeeklyAvailability(
   roundId: string,
   playerId: string,
   response: WeeklyAvailabilityResponse,
-): Promise<void> {
-  const {data, error} = await getClient().rpc('weekly_availability_admin_update', {
-    p_round_id: roundId,
-    p_player_id: playerId,
-    p_response: response,
-  });
+): Promise<WeeklyAvailabilitySubmission> {
+  if (supabase) {
+    try {
+      const {data, error} = await supabase.rpc('weekly_availability_admin_update', {
+        p_round_id: roundId,
+        p_player_id: playerId,
+        p_response: response,
+      });
+      if (error) throw error;
+      if (data) {
+        return {
+          source: 'table',
+          signup: {roundId, playerId, response, updatedAt: new Date().toISOString()},
+        };
+      }
+    } catch {
+      // The app-state endpoint below also supports deployments without the optional table migration.
+    }
+  }
+  if (!supabase) throw new Error('پەیوەندی بەڕێوەبەر لە Supabase بەردەست نییە.');
+  const {data: {session}, error} = await supabase.auth.getSession();
   if (error) throw error;
-  if (!data) throw new Error('نەتوانرا وەڵامی یاریزانەکە بەڕێوەبەرایەتی چاک بکرێتەوە.');
+  const accessToken = session?.access_token;
+  if (!accessToken) throw new Error('بۆ چاککردنەوە دەبێت وەک بەڕێوەبەر بچیتە ژوورەوە.');
+  const result = await requestFallback('availability-admin-update', {
+    roundId,
+    playerId,
+    response,
+  }, accessToken);
+  return parseFallbackSignup(result);
 }
 
 export function subscribeToWeeklyAvailabilitySignups(
