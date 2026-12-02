@@ -180,7 +180,7 @@ async function validateImageBlob(
       }
       return;
     } catch (error) {
-      console.warn('createImageBitmap could not validate the PNG; falling back to Image decoding.', error);
+      console.warn(`createImageBitmap could not validate the ${format.label}; falling back to Image decoding.`, error);
     } finally {
       bitmap?.close();
     }
@@ -225,7 +225,7 @@ function blobToBase64(blob: Blob): Promise<string> {
         reject(new Error('Could not encode the image for native storage.'));
       }
     };
-    reader.onerror = () => reject(reader.error || new Error('Could not read the PNG blob.'));
+    reader.onerror = () => reject(reader.error || new Error('Could not read the image blob.'));
     reader.readAsDataURL(blob);
   });
 }
