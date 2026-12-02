@@ -10,7 +10,8 @@ export const DEFAULT_CONFIG: RankingConfig = {
   minMatchesForRanking: 0,
 };
 
-const TOP_THREE_MIN_MATCHES = 10;
+const TOP_RANK_MIN_MATCHES = 10;
+const TOP_RANK_COUNT = 4;
 
 export const getMatchMonthKey = (date: string): string | null => {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
@@ -186,7 +187,7 @@ function compareWpiTieBreakers(
 export function rankPlayers(
   players: Player[],
   config: RankingConfig = DEFAULT_CONFIG,
-  enforceTopThreeEligibility = true,
+  enforceTopRankEligibility = true,
 ): ComputedPlayerStats[] {
   if (!players || players.length === 0) return [];
 
@@ -203,22 +204,22 @@ export function rankPlayers(
 
   const statsList = players.map((p) => calculatePlayerStats(p, config, leagueAvgWinRate));
   const activeStats = statsList.filter((stat) => stat.totalMatches > 0);
-  const eligibleCount = activeStats.filter((stat) => stat.totalMatches >= TOP_THREE_MIN_MATCHES).length;
-  const topThreeEligibilityActive = enforceTopThreeEligibility
-    && eligibleCount >= 3
+  const eligibleCount = activeStats.filter((stat) => stat.totalMatches >= TOP_RANK_MIN_MATCHES).length;
+  const topRankEligibilityActive = enforceTopRankEligibility
+    && eligibleCount >= TOP_RANK_COUNT
     && eligibleCount > activeStats.length / 2;
-  const compareTopThreeEligibility = (
+  const compareTopRankEligibility = (
     a: Pick<ComputedPlayerStats, 'totalMatches'>,
     b: Pick<ComputedPlayerStats, 'totalMatches'>,
   ) => {
-    if (!topThreeEligibilityActive) return 0;
-    const aEligible = a.totalMatches >= TOP_THREE_MIN_MATCHES;
-    const bEligible = b.totalMatches >= TOP_THREE_MIN_MATCHES;
+    if (!topRankEligibilityActive) return 0;
+    const aEligible = a.totalMatches >= TOP_RANK_MIN_MATCHES;
+    const bEligible = b.totalMatches >= TOP_RANK_MIN_MATCHES;
     return aEligible === bEligible ? 0 : aEligible ? -1 : 1;
   };
   const mvpRanks = new Map(
     [...activeStats]
-      .sort((a, b) => compareTopThreeEligibility(a, b)
+      .sort((a, b) => compareTopRankEligibility(a, b)
         || b.adjustedWpi - a.adjustedWpi
         || compareWpiTieBreakers(a, b))
       .map((stat, index) => [stat.id, index + 1]),
@@ -237,7 +238,7 @@ export function rankPlayers(
       return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
     }
 
-    const eligibilityOrder = compareTopThreeEligibility(a, b);
+    const eligibilityOrder = compareTopRankEligibility(a, b);
     if (eligibilityOrder !== 0) return eligibilityOrder;
 
     if (a.customRank && b.customRank && a.customRank !== b.customRank) {
@@ -303,15 +304,15 @@ export function rankPlayers(
     ...(tapiro ? [tapiro] : []),
     ...unrankedStats,
   ];
-  const eligibleTopThree = topThreeEligibilityActive
-    ? displayOrderedStats
-      .filter((stat) => stat.totalMatches >= TOP_THREE_MIN_MATCHES)
-      .slice(0, 3)
+  const eligibleTopRanks = topRankEligibilityActive
+    ? rankedStats
+      .filter((stat) => stat.totalMatches >= TOP_RANK_MIN_MATCHES)
+      .slice(0, TOP_RANK_COUNT)
     : [];
-  const eligibleTopThreeIds = new Set(eligibleTopThree.map((stat) => stat.id));
+  const eligibleTopRankIds = new Set(eligibleTopRanks.map((stat) => stat.id));
   const finalDisplayOrder = [
-    ...eligibleTopThree,
-    ...displayOrderedStats.filter((stat) => !eligibleTopThreeIds.has(stat.id)),
+    ...eligibleTopRanks,
+    ...displayOrderedStats.filter((stat) => !eligibleTopRankIds.has(stat.id)),
   ];
 
   let displayRank = 0;
