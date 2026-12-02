@@ -107,6 +107,10 @@ function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
           reject(new Error('INVALID_IMAGE: the browser could not encode the canvas as PNG.'));
           return;
         }
+        if (blob.type !== 'image/png') {
+          reject(new Error('INVALID_IMAGE: the browser returned a non-PNG image.'));
+          return;
+        }
         validateImageBlob(blob, canvas.width, canvas.height).then(() => resolve(blob), reject);
       }, 'image/png');
     } catch (error) {
@@ -117,28 +121,26 @@ function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
 }
 
 async function validateImageBlob(blob: Blob, expectedWidth?: number, expectedHeight?: number): Promise<void> {
-  if (blob.size <= 0) {
-    throw new Error('INVALID_IMAGE: image blob is empty.');
+  if (blob.size <= 1024) {
+    throw new Error('INVALID_IMAGE: image blob is empty or truncated.');
   }
-  if (!blob.type.startsWith('image/')) {
-    throw new Error('INVALID_IMAGE: blob MIME type is not an image.');
+  if (blob.type !== 'image/png') {
+    throw new Error('INVALID_IMAGE: blob MIME type is not image/png.');
   }
 
-  if (blob.type === 'image/png') {
-    const header = new Uint8Array(await blob.slice(0, 24).arrayBuffer());
-    const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
-    if (header.length < 24 || pngSignature.some((byte, index) => header[index] !== byte)) {
-      throw new Error('INVALID_IMAGE: PNG signature is invalid.');
-    }
+  const header = new Uint8Array(await blob.slice(0, 24).arrayBuffer());
+  const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
+  if (header.length < 24 || pngSignature.some((byte, index) => header[index] !== byte)) {
+    throw new Error('INVALID_IMAGE: PNG signature is invalid.');
+  }
 
-    const dimensions = new DataView(header.buffer, header.byteOffset, header.byteLength);
-    const width = dimensions.getUint32(16);
-    const height = dimensions.getUint32(20);
-    if (width <= 0 || height <= 0
-      || (expectedWidth !== undefined && width !== expectedWidth)
-      || (expectedHeight !== undefined && height !== expectedHeight)) {
-      throw new Error('INVALID_IMAGE: PNG dimensions are invalid.');
-    }
+  const dimensions = new DataView(header.buffer, header.byteOffset, header.byteLength);
+  const width = dimensions.getUint32(16);
+  const height = dimensions.getUint32(20);
+  if (width <= 0 || height <= 0
+    || (expectedWidth !== undefined && width !== expectedWidth)
+    || (expectedHeight !== undefined && height !== expectedHeight)) {
+    throw new Error('INVALID_IMAGE: PNG dimensions are invalid.');
   }
 
   if (typeof createImageBitmap === 'function') {
@@ -150,20 +152,29 @@ async function validateImageBlob(blob: Blob, expectedWidth?: number, expectedHei
         || (expectedHeight !== undefined && bitmap.height !== expectedHeight)) {
         throw new Error('INVALID_IMAGE: encoded image could not be decoded.');
       }
+      return;
     } catch (error) {
-      if (error instanceof Error && error.message.startsWith('INVALID_IMAGE:')) throw error;
-      throw new Error('INVALID_IMAGE: encoded image could not be decoded.');
+      console.warn('createImageBitmap could not validate the PNG; falling back to Image decoding.', error);
     } finally {
       bitmap?.close();
     }
-    return;
   }
 
   const objectUrl = URL.createObjectURL(blob);
   try {
     const image = new Image();
-    image.src = objectUrl;
-    await image.decode();
+    await new Promise<void>((resolve, reject) => {
+      const timeout = window.setTimeout(() => reject(new Error('Image decode timed out.')), 10000);
+      image.onload = () => {
+        window.clearTimeout(timeout);
+        resolve();
+      };
+      image.onerror = () => {
+        window.clearTimeout(timeout);
+        reject(new Error('Image decode failed.'));
+      };
+      image.src = objectUrl;
+    });
     if (image.naturalWidth <= 0 || image.naturalHeight <= 0
       || (expectedWidth !== undefined && image.naturalWidth !== expectedWidth)
       || (expectedHeight !== undefined && image.naturalHeight !== expectedHeight)) {
@@ -239,6 +250,10 @@ export async function exportCanvasImageMobile(
   const { canvasOrDataUrl, fileName, title, text, action = 'download' } = options;
 
   try {
+    if (!fileName.toLowerCase().endsWith('.png')) {
+      throw new Error('INVALID_IMAGE: export filename must end in .png.');
+    }
+
     const blob = typeof canvasOrDataUrl === 'string'
       ? dataURLToBlob(canvasOrDataUrl)
       : await canvasToPngBlob(canvasOrDataUrl);

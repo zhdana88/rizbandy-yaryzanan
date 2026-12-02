@@ -64,11 +64,24 @@ function getSafeCaptureScale(element: HTMLElement): number {
   const maxDimension = 8192;
   const maxPixelCount = 32_000_000;
   return Math.min(
-    3,
+    2,
     maxDimension / width,
     maxDimension / height,
     Math.sqrt(maxPixelCount / (width * height)),
   );
+}
+
+function isSafeCaptureImage(image: HTMLImageElement): boolean {
+  if (!image.complete || image.naturalWidth <= 0) return false;
+
+  try {
+    const imageUrl = new URL(image.currentSrc || image.src, window.location.href);
+    return imageUrl.protocol === 'data:'
+      || imageUrl.origin === window.location.origin
+      || image.crossOrigin === 'anonymous';
+  } catch {
+    return false;
+  }
 }
 
 export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
@@ -188,10 +201,11 @@ export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
           backgroundColor: '#020617',
           allowTaint: false,
           imageTimeout: 8000,
-          ignoreElements: (element) => element.getAttribute('data-html2canvas-ignore') === 'true',
+          ignoreElements: (element) => element.getAttribute('data-html2canvas-ignore') === 'true'
+            || (element instanceof HTMLImageElement && !isSafeCaptureImage(element)),
           onclone: (_document, clonedTarget) => {
             clonedTarget.querySelectorAll('img').forEach((image) => {
-              if (!image.complete || image.naturalWidth === 0) {
+              if (!isSafeCaptureImage(image)) {
                 image.style.display = 'none';
               }
             });
@@ -210,7 +224,8 @@ export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
           cacheBust: true,
           pixelRatio: captureScale,
           imagePlaceholder: 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=',
-          filter: (element) => element.dataset.html2canvasIgnore !== 'true',
+          filter: (element) => element.dataset.html2canvasIgnore !== 'true'
+            && (!(element instanceof HTMLImageElement) || isSafeCaptureImage(element)),
         });
         if (!hasRenderedCanvasContent(canvas)) {
           throw new Error('POTM_CAPTURE_EMPTY');
@@ -246,7 +261,7 @@ export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
       setExportStatus(error instanceof DOMException && error.name === 'AbortError'
         ? 'داگرتنی وێنە پاشگەزبووەوە.'
         : error instanceof Error && (error.message === 'POTM_CAPTURE_EMPTY' || error.message === 'POTM_PNG_INVALID')
-        ? 'وێنەکە بەتاڵ یان ناتەواو بوو و داونەگیرا؛ تکایە دووبارە هەوڵ بدەوە.'
+        ? 'فایلی PNG بەتاڵ یان دروست نییە؛ داونەگیرا. تکایە دووبارە هەوڵ بدەوە.'
         : failureStage === 'capture'
         ? 'نەتوانرا وێنەی خەڵاتەکان دروست بکرێت؛ تکایە دووبارە هەوڵ بدەوە.'
         : 'وێنەکە دروست کرا، بەڵام داگرتن سەرکەوتوو نەبوو؛ تکایە دووبارە هەوڵ بدەوە.');
