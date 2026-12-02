@@ -10,6 +10,7 @@ import type {
 } from '../types';
 import {PlayerAvatar} from './PlayerAvatar';
 import {
+  createDefaultWeeklyAvailabilityRound,
   AVAILABILITY_ROLE_LABELS,
   getEffectiveAvailabilityStatus,
   makeDeviceToken,
@@ -136,9 +137,19 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
     [rounds],
   );
   const [selectedRoundId, setSelectedRoundId] = useState(sharedRoundId || '');
-  const selectedRound = sortedRounds.find((round) => round.id === selectedRoundId)
-    ?? sortedRounds.find((round) => getEffectiveAvailabilityStatus(round) === 'open')
-    ?? sortedRounds[0];
+  const latestOpenRound = sortedRounds.find((round) => getEffectiveAvailabilityStatus(round) === 'open');
+  const requestedRound = sortedRounds.find((round) => round.id === selectedRoundId);
+  const linkedRound = sharedRoundId
+    ? sortedRounds.find((round) => round.id === sharedRoundId)
+    : undefined;
+  const selectedRound = isAdmin
+    ? requestedRound ?? latestOpenRound ?? sortedRounds[0]
+    : (linkedRound && getEffectiveAvailabilityStatus(linkedRound) === 'open' ? linkedRound : undefined)
+      ?? (requestedRound && getEffectiveAvailabilityStatus(requestedRound) === 'open' ? requestedRound : undefined)
+      ?? latestOpenRound;
+  const selectableRounds = isAdmin
+    ? sortedRounds
+    : sortedRounds.filter((round) => getEffectiveAvailabilityStatus(round) === 'open');
   const [signups, setSignups] = useState<WeeklyAvailabilitySignup[]>([]);
   const [signupsLoading, setSignupsLoading] = useState(false);
   const [loadedRoundId, setLoadedRoundId] = useState('');
@@ -149,18 +160,12 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isCopying, setIsCopying] = useState(false);
   const [announcementStatus, setAnnouncementStatus] = useState('');
-  const [newMatchDateTime, setNewMatchDateTime] = useState(() => {
-    const date = new Date();
-    date.setDate(date.getDate() + 7);
-    date.setHours(19, 0, 0, 0);
-    return toLocalDateTimeValue(date);
-  });
-  const [newDeadline, setNewDeadline] = useState(() => {
-    const date = new Date();
-    date.setDate(date.getDate() + 7);
-    date.setHours(17, 0, 0, 0);
-    return toLocalDateTimeValue(date);
-  });
+  const [newMatchDateTime, setNewMatchDateTime] = useState(() => (
+    toLocalDateTimeValue(new Date(createDefaultWeeklyAvailabilityRound().matchDateTime))
+  ));
+  const [newDeadline, setNewDeadline] = useState(() => (
+    toLocalDateTimeValue(new Date(createDefaultWeeklyAvailabilityRound().deadline))
+  ));
   const [newTargetSize, setNewTargetSize] = useState(14);
   const initializedSelection = useRef(new Set<string>());
   const localOnlySignupKeys = useRef(new Set<string>());
@@ -719,7 +724,7 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
         </form>
       )}
 
-      {sortedRounds.length > 0 && (
+      {selectableRounds.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <label className="text-xs font-bold text-slate-600" htmlFor="availability-round-select">هەفتە:</label>
           <select
@@ -728,7 +733,7 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
             onChange={(event) => setSelectedRoundId(event.target.value)}
             className="min-h-10 min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 sm:flex-none"
           >
-            {sortedRounds.map((round) => (
+            {selectableRounds.map((round) => (
               <option key={round.id} value={round.id}>
                 {formatLocalDateTime(round.matchDateTime)} — {
                   getEffectiveAvailabilityStatus(round) === 'open' ? 'کراوە' : 'داخراو'
@@ -775,7 +780,9 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
 
       {!selectedRound ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm font-bold text-slate-600">
-          هێشتا خولی تۆمارکردن دروست نەکراوە. بەڕێوەبەر دەتوانێت لە سەرەوە خولێکی نوێ بکاتەوە.
+          {sortedRounds.length === 0
+            ? 'هێشتا خولی تۆمارکردن دروست نەکراوە. بەڕێوەبەر دەتوانێت لە سەرەوە خولێکی نوێ بکاتەوە.'
+            : 'هێچ خولێکی کراوە نییە؛ تکایە چاوەڕێی بەڕێوەبەر بکە بۆ کردنەوەی خولی نوێ.'}
         </div>
       ) : (
         <>

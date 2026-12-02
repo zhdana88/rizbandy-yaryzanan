@@ -52,6 +52,7 @@ import {
 import {getSupabaseSetupError, supabase} from './lib/supabase';
 import {autoBalanceTeams} from './utils/teamBalanceCalculator';
 import {
+  ensureUpcomingWeeklyAvailabilityRound,
   sanitizeWeeklyAvailabilityDeviceLocks,
   sanitizeWeeklyAvailabilityRounds,
   sanitizeWeeklyAvailabilitySignups,
@@ -349,8 +350,14 @@ export default function App() {
         players: ensurePlayerAvatars(remoteState.players),
         config: {...DEFAULT_CONFIG, ...remoteState.config},
         themeConfig: {...DEFAULT_THEME, ...remoteState.themeConfig},
+        availabilityRounds: ensureUpcomingWeeklyAvailabilityRound(remoteState.availabilityRounds),
       };
-      lastCloudStateKey.current = getCloudStateFingerprint(normalizedState);
+      const seededRound = normalizedState.availabilityRounds.length > remoteState.availabilityRounds.length;
+      lastCloudStateKey.current = getCloudStateFingerprint(
+        seededRound
+          ? {...normalizedState, availabilityRounds: remoteState.availabilityRounds}
+          : normalizedState,
+      );
       saveFullAppState(normalizedState);
       setPlayers(normalizedState.players);
       setConfig(normalizedState.config);
@@ -424,18 +431,27 @@ export default function App() {
         try {
           const currentState = await fetchCloudAppState(supabase);
           if (currentState) {
-            lastCloudStateKey.current = getCloudStateFingerprint(currentState);
-            saveFullAppState(currentState);
-            setPlayers(currentState.players);
-            setConfig(currentState.config);
-            setThemeConfig(currentState.themeConfig);
-            setMatchHistory(currentState.matchHistory);
-            setFinanceSessions(currentState.financeSessions);
-            setPotmAwards(currentState.potmAwards);
-            setSeasonCutoffDate(currentState.seasonCutoffDate);
-            setAvailabilityRounds(currentState.availabilityRounds);
-            setAvailabilitySignups(currentState.availabilitySignups);
-            setAvailabilityDeviceLocks(currentState.availabilityDeviceLocks);
+            const synchronizedState: FullAppState = {
+              ...currentState,
+              availabilityRounds: ensureUpcomingWeeklyAvailabilityRound(currentState.availabilityRounds),
+            };
+            const seededRound = synchronizedState.availabilityRounds.length > currentState.availabilityRounds.length;
+            lastCloudStateKey.current = getCloudStateFingerprint(
+              seededRound
+                ? {...synchronizedState, availabilityRounds: currentState.availabilityRounds}
+                : synchronizedState,
+            );
+            saveFullAppState(synchronizedState);
+            setPlayers(synchronizedState.players);
+            setConfig(synchronizedState.config);
+            setThemeConfig(synchronizedState.themeConfig);
+            setMatchHistory(synchronizedState.matchHistory);
+            setFinanceSessions(synchronizedState.financeSessions);
+            setPotmAwards(synchronizedState.potmAwards);
+            setSeasonCutoffDate(synchronizedState.seasonCutoffDate);
+            setAvailabilityRounds(synchronizedState.availabilityRounds);
+            setAvailabilitySignups(synchronizedState.availabilitySignups);
+            setAvailabilityDeviceLocks(synchronizedState.availabilityDeviceLocks);
             setCloudRevision((revision) => revision + 1);
             setCloudMissing(false);
             setCloudError('');
@@ -524,6 +540,49 @@ export default function App() {
   useEffect(() => {
     saveFullAppState({availabilityRounds});
   }, [availabilityRounds]);
+
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      setAvailabilityRounds((current) => {
+        const next = ensureUpcomingWeeklyAvailabilityRound(current);
+        return next.length > current.length ? next : current;
+      });
+    }, 60_000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    if (!supabase || isAdmin || realtimeConnected) return;
+
+    let active = true;
+    let requestInProgress = false;
+    const interval = window.setInterval(() => {
+      if (requestInProgress) return;
+      requestInProgress = true;
+      void fetchCloudAppState(supabase).then((remoteState) => {
+        if (!active || !remoteState) return;
+        const remoteRounds = ensureUpcomingWeeklyAvailabilityRound(remoteState.availabilityRounds);
+        setAvailabilityRounds((current) => {
+          const currentContent = current.map(({createdAt, updatedAt, ...round}) => round);
+          const remoteContent = remoteRounds.map(({createdAt, updatedAt, ...round}) => round);
+          return JSON.stringify(currentContent) === JSON.stringify(remoteContent)
+            ? current
+            : remoteRounds;
+        });
+      }).catch((error: unknown) => {
+        if (!active) return;
+        setCloudError(getErrorMessage(error, 'Unable to refresh weekly availability rounds.'));
+        setCloudStatus('error');
+      }).finally(() => {
+        requestInProgress = false;
+      });
+    }, 15_000);
+
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [isAdmin, realtimeConnected]);
 
   useEffect(() => {
     saveFullAppState({availabilitySignups, availabilityDeviceLocks});
@@ -782,7 +841,7 @@ export default function App() {
           saveFullAppState({ lineup: normalizedLineup });
         }
         if (data.availabilityRounds !== undefined) {
-          setAvailabilityRounds(normalizedAvailabilityRounds || []);
+          setAvailabilityRounds(ensureUpcomingWeeklyAvailabilityRound(normalizedAvailabilityRounds || []));
         }
         if (data.availabilitySignups !== undefined) {
           setAvailabilitySignups(sanitizeWeeklyAvailabilitySignups(data.availabilitySignups));

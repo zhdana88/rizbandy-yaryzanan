@@ -69,6 +69,56 @@ export function sanitizeWeeklyAvailabilityRounds(value: unknown): WeeklyAvailabi
   });
 }
 
+export function createDefaultWeeklyAvailabilityRound(now = new Date()): WeeklyAvailabilityRound {
+  const kickoff = new Date(now);
+  const daysUntilSaturday = (6 - kickoff.getDay() + 7) % 7;
+  kickoff.setDate(kickoff.getDate() + daysUntilSaturday);
+  kickoff.setHours(19, 0, 0, 0);
+
+  const deadline = new Date(kickoff.getTime() - 2 * 60 * 60 * 1000);
+  if (deadline.getTime() <= now.getTime()) {
+    kickoff.setDate(kickoff.getDate() + 7);
+    deadline.setTime(kickoff.getTime() - 2 * 60 * 60 * 1000);
+  }
+
+  const dayKey = [
+    kickoff.getFullYear(),
+    String(kickoff.getMonth() + 1).padStart(2, '0'),
+    String(kickoff.getDate()).padStart(2, '0'),
+  ].join('');
+  const timestamp = now.toISOString();
+
+  return {
+    id: `00000000-0000-4000-8000-${dayKey}0000`,
+    matchDateTime: kickoff.toISOString(),
+    deadline: deadline.toISOString(),
+    targetSquadSize: 14,
+    status: 'open',
+    selectedPlayerIds: [],
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+}
+
+export function ensureUpcomingWeeklyAvailabilityRound(
+  value: unknown,
+  now = new Date(),
+): WeeklyAvailabilityRound[] {
+  const rounds = sanitizeWeeklyAvailabilityRounds(value);
+  if (rounds.some((round) => getEffectiveAvailabilityStatus(round, now.getTime()) === 'open')) {
+    return rounds;
+  }
+
+  const intentionallyClosedFutureRound = rounds.some((round) => (
+    round.status === 'closed' && Date.parse(round.deadline) > now.getTime()
+  ));
+  if (intentionallyClosedFutureRound) return rounds;
+
+  const fallbackRound = createDefaultWeeklyAvailabilityRound(now);
+  if (rounds.some((round) => round.id === fallbackRound.id)) return rounds;
+  return [...rounds, fallbackRound];
+}
+
 export function sanitizeWeeklyAvailabilitySignups(value: unknown): WeeklyAvailabilitySignup[] {
   if (!Array.isArray(value)) return [];
   const seen = new Set<string>();

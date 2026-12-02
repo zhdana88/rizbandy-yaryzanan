@@ -208,10 +208,18 @@ review recent participation/rest suggestions and position coverage, and copy a
 final squad announcement. Applying an even squad of 12–20 players creates the
 existing 6v6 lineup with its configured substitutes and saves it through the
 normal lineup/cloud state path. Past rounds and responses remain available as
-the attendance archive. The dedicated signup table/RPC is preferred when the
-weekly migration is installed. If it is unavailable, the existing `/api/motm`
-server route stores responses and keyed device-lock hashes in the existing
-shared `app_state` row, so no additional database table or migration is needed.
+the attendance archive. Guests default to the latest open round. If there is no
+open round because the list is empty or previous rounds have expired, the app
+creates a future Saturday 7 PM local match round with a 5 PM deadline; an
+intentionally closed future round remains closed. Admin round changes sync to
+shared `app_state`, with Realtime updates and polling as a fallback.
+
+The dedicated signup table/RPC is preferred when the weekly migration is
+installed. If it is unavailable (including PostgREST `PGRST205`), the existing
+`/api/motm` server route stores responses and keyed device-lock hashes in the
+existing shared `app_state` row, so no additional database table or migration
+is needed. Admin reads use that same route when the optional signup table is
+missing.
 This server fallback uses the same Supabase server credentials already used by
 the MOTM route. If neither remote path is reachable, the response is saved on
 the current browser and clearly marked as not yet received by the admin.

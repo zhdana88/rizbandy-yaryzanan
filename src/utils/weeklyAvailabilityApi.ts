@@ -81,6 +81,22 @@ function getErrorDetail(error: unknown): string {
   return String(error);
 }
 
+function getErrorCode(error: unknown): string | undefined {
+  if (typeof error === 'object' && error !== null && 'code' in error
+    && typeof error.code === 'string') {
+    return error.code;
+  }
+  return undefined;
+}
+
+function isOptionalSignupTableError(error: unknown): boolean {
+  const code = getErrorCode(error);
+  const message = getErrorDetail(error);
+  return code === 'PGRST205'
+    || code === '42P01'
+    || /weekly_availability_signups.{0,80}(?:not found|does not exist|not in schema cache|not in publication)/iu.test(message);
+}
+
 function isAvailabilityRejection(code: unknown): code is string {
   return typeof code === 'string' && [
     'closed',
@@ -198,6 +214,43 @@ function mergeSignups(
   return sanitizeWeeklyAvailabilitySignups([...merged.values()]);
 }
 
+async function fetchSignupsFromAppStateApi(roundId: string): Promise<WeeklyAvailabilitySignup[]> {
+  const url = new URL('/api/motm', window.location.origin);
+  url.searchParams.set('availabilityRoundId', roundId);
+  const response = await fetch(url, {
+    method: 'GET',
+    cache: 'no-store',
+    headers: {Accept: 'application/json'},
+  });
+  let result: unknown;
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error(`وەڵامی /api/motm JSON نییە (HTTP ${response.status}).`);
+  }
+  if (!response.ok) {
+    const errorCode = typeof result === 'object' && result !== null && !Array.isArray(result)
+      && 'error' in result
+      ? result.error
+      : undefined;
+    const detail = typeof result === 'object' && result !== null && !Array.isArray(result)
+      && 'detail' in result && typeof result.detail === 'string'
+      ? result.detail
+      : '';
+    throw new Error([
+      getSubmitError(errorCode).message,
+      `HTTP ${response.status}${typeof errorCode === 'string' ? ` (${errorCode})` : ''}`,
+      detail,
+    ].filter(Boolean).join(' — '));
+  }
+  if (typeof result !== 'object' || result === null || Array.isArray(result)
+    || !('signups' in result) || !Array.isArray(result.signups)) {
+    throw new Error('وەڵامی /api/motm لیستی وەڵامەکانی تێدا نییە.');
+  }
+  return sanitizeWeeklyAvailabilitySignups(result.signups)
+    .filter((signup) => signup.roundId === roundId);
+}
+
 export async function fetchWeeklyAvailabilitySignups(
   roundId: string,
 ): Promise<WeeklyAvailabilitySignupsSnapshot> {
@@ -217,6 +270,14 @@ export async function fetchWeeklyAvailabilitySignups(
     tableSignups = data.map(parseSignup);
   } catch (error) {
     tableError = error;
+  }
+
+  if (tableError && isOptionalSignupTableError(tableError)) {
+    try {
+      return {signups: await fetchSignupsFromAppStateApi(roundId)};
+    } catch (error) {
+      throw new Error(`/api/motm app_state fallback سەرکەوتوو نەبوو: ${getErrorDetail(error)}`);
+    }
   }
 
   let appStateSignups: WeeklyAvailabilitySignup[] = [];
@@ -240,9 +301,6 @@ export async function fetchWeeklyAvailabilitySignups(
     signups: mergeSignups(tableSignups, appStateSignups),
     ...(appStateError
       ? {warning: `وەڵامەکانی app_state نوێ نەکرانەوە: ${getErrorDetail(appStateError)}`}
-      : {}),
-    ...(tableError && !appStateError && appStateSignups.length === 0
-      ? {warning: `خشتەی signup بەردەست نییە؛ app_state بەردەستە بەڵام هیچ وەڵامێکی ئەم خولەی تێدا نییە. ${getErrorDetail(tableError)}`}
       : {}),
   };
 }
@@ -386,7 +444,8 @@ export function subscribeToWeeklyAvailabilitySignups(
     )
     .subscribe((status, error) => {
       if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-        onError(error?.message ?? 'پەیوەندی ڕاستەوخۆی تۆمارکردنی بەشداری بە cloud پچڕا.');
+        const message = error?.message ?? 'پەیوەندی ڕاستەوخۆی تۆمارکردنی بەشداری بە cloud پچڕا.';
+        if (!isOptionalSignupTableError(error ?? message)) onError(message);
       }
     });
 

@@ -715,7 +715,23 @@ export async function handleMotmRequest(
 
     const {url, anonKey, serviceKey} = getSupabaseConfig(env);
     if (request.method === 'GET') {
-      const matchId = new URL(request.url).searchParams.get('matchId');
+      const requestUrl = new URL(request.url);
+      const availabilityRoundId = requestUrl.searchParams.get('availabilityRoundId');
+      if (availabilityRoundId !== null) {
+        if (!isSafeId(availabilityRoundId)) throw new HandlerError(400, 'invalid_availability');
+        const sharedState = await getSharedStateRow(url, serviceKey);
+        const roundExists = Array.isArray(sharedState.state.availabilityRounds)
+          && sharedState.state.availabilityRounds.some(
+            (entry) => isRecord(entry) && entry.id === availabilityRoundId,
+          );
+        if (!roundExists) throw new HandlerError(404, 'round_not_found');
+        const signups = parseAvailabilitySignups(sharedState.state)
+          .filter((signup) => signup.roundId === availabilityRoundId)
+          .map(({roundId, playerId, response, updatedAt}) => ({roundId, playerId, response, updatedAt}));
+        return jsonResponse(200, {signups});
+      }
+
+      const matchId = requestUrl.searchParams.get('matchId');
       if (!isSafeId(matchId)) throw new HandlerError(400, 'invalid_match_id');
       const context = await getMatchContext(url, serviceKey, matchId);
       const summary = await getPublicSummary(url, serviceKey, matchId);

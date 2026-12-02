@@ -17,8 +17,8 @@ import { sanitizeMatchHistory } from './motm';
 import { sanitizeMonthlyPotmAwards } from './monthlyAwards';
 import { isValidISODate } from './seasonStats';
 import {
+  ensureUpcomingWeeklyAvailabilityRound,
   sanitizeWeeklyAvailabilityDeviceLocks,
-  sanitizeWeeklyAvailabilityRounds,
   sanitizeWeeklyAvailabilitySignups,
 } from './weeklyAvailability';
 
@@ -213,7 +213,7 @@ export function loadFullAppState(): FullAppState {
       lineup: normalizeLineupMatchState(master.lineup),
       potmAwards: sanitizeMonthlyPotmAwards(master.potmAwards),
       seasonCutoffDate: isValidISODate(master.seasonCutoffDate) ? master.seasonCutoffDate : undefined,
-      availabilityRounds: sanitizeWeeklyAvailabilityRounds(master.availabilityRounds),
+      availabilityRounds: ensureUpcomingWeeklyAvailabilityRound(master.availabilityRounds),
       availabilitySignups: sanitizeWeeklyAvailabilitySignups(master.availabilitySignups),
       availabilityDeviceLocks: sanitizeWeeklyAvailabilityDeviceLocks(master.availabilityDeviceLocks),
     };
@@ -256,7 +256,7 @@ export function loadFullAppState(): FullAppState {
     lineup: resolvedLineup,
     potmAwards: [],
     seasonCutoffDate: undefined,
-    availabilityRounds: [],
+    availabilityRounds: ensureUpcomingWeeklyAvailabilityRound([]),
     availabilitySignups: [],
     availabilityDeviceLocks: [],
   };
@@ -278,7 +278,7 @@ export function saveFullAppState(partialState: Partial<FullAppState>): void {
       ? {matchHistory: sanitizeMatchHistory(partialState.matchHistory)}
       : {}),
     ...(partialState.availabilityRounds !== undefined
-      ? {availabilityRounds: sanitizeWeeklyAvailabilityRounds(partialState.availabilityRounds)}
+      ? {availabilityRounds: ensureUpcomingWeeklyAvailabilityRound(partialState.availabilityRounds)}
       : {}),
     ...(partialState.availabilitySignups !== undefined
       ? {availabilitySignups: sanitizeWeeklyAvailabilitySignups(partialState.availabilitySignups)}
@@ -403,7 +403,7 @@ export function clearAllStoredData(): FullAppState {
     financeSessions: [],
     lineup: null,
     potmAwards: [],
-    availabilityRounds: [],
+    availabilityRounds: ensureUpcomingWeeklyAvailabilityRound([]),
     availabilitySignups: [],
     availabilityDeviceLocks: [],
   };
