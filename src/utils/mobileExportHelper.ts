@@ -91,6 +91,10 @@ export function triggerBlobDownload(blob: Blob, fileName: string): boolean {
 }
 
 function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  if (canvas.width <= 0 || canvas.height <= 0) {
+    return Promise.reject(new Error('INVALID_IMAGE: canvas has invalid dimensions.'));
+  }
+
   return new Promise((resolve, reject) => {
     const timeout = window.setTimeout(
       () => reject(new Error('PNG encoding timed out.')),
@@ -99,17 +103,77 @@ function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
     try {
       canvas.toBlob((blob) => {
         window.clearTimeout(timeout);
-        if (blob) {
-          resolve(blob);
-        } else {
-          reject(new Error('The browser could not encode the canvas as PNG.'));
+        if (!blob) {
+          reject(new Error('INVALID_IMAGE: the browser could not encode the canvas as PNG.'));
+          return;
         }
+        validateImageBlob(blob, canvas.width, canvas.height).then(() => resolve(blob), reject);
       }, 'image/png');
     } catch (error) {
       window.clearTimeout(timeout);
       reject(error);
     }
   });
+}
+
+async function validateImageBlob(blob: Blob, expectedWidth?: number, expectedHeight?: number): Promise<void> {
+  if (blob.size <= 0) {
+    throw new Error('INVALID_IMAGE: image blob is empty.');
+  }
+  if (!blob.type.startsWith('image/')) {
+    throw new Error('INVALID_IMAGE: blob MIME type is not an image.');
+  }
+
+  if (blob.type === 'image/png') {
+    const header = new Uint8Array(await blob.slice(0, 24).arrayBuffer());
+    const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
+    if (header.length < 24 || pngSignature.some((byte, index) => header[index] !== byte)) {
+      throw new Error('INVALID_IMAGE: PNG signature is invalid.');
+    }
+
+    const dimensions = new DataView(header.buffer, header.byteOffset, header.byteLength);
+    const width = dimensions.getUint32(16);
+    const height = dimensions.getUint32(20);
+    if (width <= 0 || height <= 0
+      || (expectedWidth !== undefined && width !== expectedWidth)
+      || (expectedHeight !== undefined && height !== expectedHeight)) {
+      throw new Error('INVALID_IMAGE: PNG dimensions are invalid.');
+    }
+  }
+
+  if (typeof createImageBitmap === 'function') {
+    let bitmap: ImageBitmap | undefined;
+    try {
+      bitmap = await createImageBitmap(blob);
+      if (bitmap.width <= 0 || bitmap.height <= 0
+        || (expectedWidth !== undefined && bitmap.width !== expectedWidth)
+        || (expectedHeight !== undefined && bitmap.height !== expectedHeight)) {
+        throw new Error('INVALID_IMAGE: encoded image could not be decoded.');
+      }
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith('INVALID_IMAGE:')) throw error;
+      throw new Error('INVALID_IMAGE: encoded image could not be decoded.');
+    } finally {
+      bitmap?.close();
+    }
+    return;
+  }
+
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const image = new Image();
+    image.src = objectUrl;
+    await image.decode();
+    if (image.naturalWidth <= 0 || image.naturalHeight <= 0
+      || (expectedWidth !== undefined && image.naturalWidth !== expectedWidth)
+      || (expectedHeight !== undefined && image.naturalHeight !== expectedHeight)) {
+      throw new Error('INVALID_IMAGE: encoded image could not be decoded.');
+    }
+  } catch {
+    throw new Error('INVALID_IMAGE: encoded image could not be decoded.');
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 function blobToBase64(blob: Blob): Promise<string> {
@@ -178,6 +242,9 @@ export async function exportCanvasImageMobile(
     const blob = typeof canvasOrDataUrl === 'string'
       ? dataURLToBlob(canvasOrDataUrl)
       : await canvasToPngBlob(canvasOrDataUrl);
+    if (typeof canvasOrDataUrl === 'string') {
+      await validateImageBlob(blob);
+    }
 
     // 1. Check Capacitor Native runtime (if running in Capacitor Android/iOS App)
     const cap = (window as any).Capacitor;

@@ -52,6 +52,7 @@ interface NavbarProps {
   onExportExcel: () => void;
   onImportExcel: (file: File) => void;
   onResetToDefault: () => void;
+  onResetSeasonStats: () => void;
   totalPlayersCount: number;
   isLiveEditorOpen: boolean;
   onOpenStoryModal?: () => void;
@@ -82,6 +83,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onExportExcel,
   onImportExcel,
   onResetToDefault,
+  onResetSeasonStats,
   totalPlayersCount,
   isLiveEditorOpen,
   onOpenStoryModal,
@@ -302,6 +304,17 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
                 <span className="hidden lg:inline">پاشەکەوتکردن</span>
+              </button>
+            )}
+
+            {isAdmin && (
+              <button
+                onClick={onResetSeasonStats}
+                className="bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-black px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-1.5 transition"
+                title="سفرکردنەوەی ئامارەکانی وەرز"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-amber-700" />
+                <span className="hidden xl:inline">سفرکردنەوەی وەرز</span>
               </button>
             )}
 

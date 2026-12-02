@@ -61,7 +61,7 @@ export function getMonthlyPotmStandings(
   if (!MONTH_KEY_PATTERN.test(monthKey)) return [];
   const monthMatches = matches.filter((match) => getMatchMonthKey(match.date) === monthKey);
 
-  return rankPlayers(buildPlayersForMonth(players, monthMatches, monthKey), config)
+  return rankPlayers(buildPlayersForMonth(players, monthMatches, monthKey), config, false)
     .filter((player) => player.totalMatches > 0)
     .map((player) => {
       const performancePoints = Number(player.adjustedWpi.toFixed(2));

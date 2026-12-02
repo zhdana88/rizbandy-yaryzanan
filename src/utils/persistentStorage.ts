@@ -12,6 +12,7 @@ import { DEFAULT_CONFIG } from './rankingCalculator';
 import { ensurePlayerAvatars } from './avatarHelper';
 import { sanitizeMatchHistory } from './motm';
 import { sanitizeMonthlyPotmAwards } from './monthlyAwards';
+import { isValidISODate } from './seasonStats';
 
 // Master unified storage key as requested
 export const GLOBAL_APP_STATE_KEY = 'FOOTBALL_APP_STATE_V1';
@@ -45,6 +46,7 @@ export interface FullAppState {
   financeSessions: WeeklyFinanceSession[];
   lineup: LineupMatchState | null;
   potmAwards: MonthlyPotmAward[];
+  seasonCutoffDate?: string;
 }
 
 function hasValidLineupStructure(value: unknown): value is LineupMatchState {
@@ -199,6 +201,7 @@ export function loadFullAppState(): FullAppState {
       financeSessions: Array.isArray(master.financeSessions) ? master.financeSessions : [],
       lineup: normalizeLineupMatchState(master.lineup),
       potmAwards: sanitizeMonthlyPotmAwards(master.potmAwards),
+      seasonCutoffDate: isValidISODate(master.seasonCutoffDate) ? master.seasonCutoffDate : undefined,
     };
   }
 
@@ -238,6 +241,7 @@ export function loadFullAppState(): FullAppState {
     financeSessions: resolvedFinance,
     lineup: resolvedLineup,
     potmAwards: [],
+    seasonCutoffDate: undefined,
   };
 
   // If this was first time or had modular data, write to master key for fast next boot

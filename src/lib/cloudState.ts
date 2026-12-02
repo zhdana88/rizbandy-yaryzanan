@@ -2,6 +2,7 @@ import type {SupabaseClient} from '@supabase/supabase-js';
 import {normalizeLineupMatchState} from '../utils/persistentStorage';
 import {sanitizeMatchHistory} from '../utils/motm';
 import {sanitizeMonthlyPotmAwards} from '../utils/monthlyAwards';
+import {isValidISODate} from '../utils/seasonStats';
 import type {FullAppState} from '../utils/persistentStorage';
 import {isConfiguredAdminEmail} from './adminAccess';
 import type {Database, Json} from './supabase';
@@ -43,6 +44,7 @@ export function parseCloudAppState(value: unknown): FullAppState {
     matchHistory: sanitizeMatchHistory(value.matchHistory),
     lineup,
     potmAwards: sanitizeMonthlyPotmAwards(value.potmAwards),
+    seasonCutoffDate: isValidISODate(value.seasonCutoffDate) ? value.seasonCutoffDate : undefined,
   };
 }
 
@@ -55,6 +57,7 @@ export function getCloudStateFingerprint(state: FullAppState): string {
     financeSessions: state.financeSessions,
     lineup: state.lineup,
     potmAwards: state.potmAwards,
+    seasonCutoffDate: state.seasonCutoffDate,
   });
 }
 

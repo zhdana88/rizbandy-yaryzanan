@@ -22,6 +22,41 @@ function formatScore(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(2);
 }
 
+function hasRenderedCanvasContent(canvas: HTMLCanvasElement): boolean {
+  if (canvas.width <= 0 || canvas.height <= 0) return false;
+  const context = canvas.getContext('2d', {willReadFrequently: true});
+  if (!context) return false;
+
+  try {
+    const imageData = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    const colors = new Set<string>();
+    let opaqueSamples = 0;
+    let textLikeSamples = 0;
+    const pixelCount = canvas.width * canvas.height;
+    const sampleStride = Math.max(4, Math.floor(pixelCount / 20000) * 4);
+
+    for (let offset = 0; offset < imageData.length; offset += sampleStride) {
+      if (imageData[offset + 3] < 16) continue;
+      opaqueSamples += 1;
+
+      const red = imageData[offset];
+      const green = imageData[offset + 1];
+      const blue = imageData[offset + 2];
+      colors.add(`${red >> 4}:${green >> 4}:${blue >> 4}`);
+      if (red > 110 && green > 110 && blue > 110
+        && Math.max(red, green, blue) - Math.min(red, green, blue) < 70) {
+        textLikeSamples += 1;
+      }
+    }
+
+    return opaqueSamples >= 100
+      && colors.size >= 8
+      && textLikeSamples >= 8;
+  } catch {
+    return false;
+  }
+}
+
 export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
   players,
   matches,
@@ -38,16 +73,33 @@ export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
     () => getMonthlyPotmStandings(players, matches, selectedMonthKey, config),
     [players, matches, selectedMonthKey, config],
   );
-  const award = awards.find((entry) => entry.monthKey === selectedMonthKey);
+  const monthAwards = awards.filter((entry) => entry.monthKey === selectedMonthKey);
+  const award = monthAwards.find((entry) => entry.source === 'admin') ?? monthAwards[0];
   const leader = standings[0];
-  const crownedStanding = award
-    ? standings.find((entry) => entry.player.id === award.playerId)
+  const normalizedPlayerId = (id: string) => id.trim();
+  const awardedPlayerId = award ? normalizedPlayerId(award.playerId) : undefined;
+  const awardedStanding = awardedPlayerId
+    ? standings.find((entry) => normalizedPlayerId(entry.player.id) === awardedPlayerId)
     : undefined;
-  const champion = award ? crownedStanding : leader;
-  const awardPlayer = award ? players.find((player) => player.id === award.playerId) : undefined;
-  const championPlayer = champion?.player ?? awardPlayer;
+  const awardedPlayer = awardedPlayerId
+    ? players.find((player) => normalizedPlayerId(player.id) === awardedPlayerId)
+    : undefined;
+  const isManualAward = award?.source === 'admin';
+  const champion = isManualAward
+    ? awardedStanding ?? (awardedPlayer ? undefined : leader)
+    : leader;
+  const championMasterPlayer = champion
+    ? players.find((player) => normalizedPlayerId(player.id) === normalizedPlayerId(champion.player.id))
+    : awardedPlayer;
+  const championPlayer = champion
+    ? {
+      ...champion.player,
+      name: championMasterPlayer?.name ?? champion.player.name,
+      avatar: championMasterPlayer?.avatar ?? champion.player.avatar,
+    }
+    : championMasterPlayer;
   const isOfficial = Boolean(award) || selectedMonthKey < currentMonthKey;
-  const playerName = championPlayer?.name ?? award?.playerId;
+  const playerName = championPlayer?.name;
   const exportTargetRef = useRef<HTMLElement | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [exportStatus, setExportStatus] = useState('');
@@ -89,7 +141,7 @@ export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
     let fallbackWindow: Window | null = null;
     setIsExporting(true);
     setExportStatus('ئامادەکردنی وێنەکە...');
-    let failureStage: 'capture' | 'download' = 'capture';
+    let failureStage: 'capture' | 'validation' | 'download' = 'capture';
     let keepFallbackOpen = false;
     try {
       if (saveFileHandle) {
@@ -104,35 +156,43 @@ export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
       }
 
       await document.fonts?.ready;
-      const {toCanvas} = await import('html-to-image');
-      const captureController = new AbortController();
-      const captureTimeout = window.setTimeout(() => captureController.abort(), 12000);
       let canvas: HTMLCanvasElement;
       try {
-        canvas = await toCanvas(exportTarget, {
-          backgroundColor: '#020617',
-          cacheBust: true,
-          pixelRatio: 2,
-          imagePlaceholder: 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=',
-          filter: (element) => element.dataset.html2canvasIgnore !== 'true',
-          fetchRequestInit: {signal: captureController.signal},
-        });
-      } catch (captureError) {
-        console.warn('Primary POTM image capture failed; trying html2canvas fallback.', captureError);
         const html2canvas = (await import('html2canvas')).default;
         canvas = await html2canvas(exportTarget, {
           backgroundColor: '#020617',
           allowTaint: false,
           imageTimeout: 8000,
           ignoreElements: (element) => element.getAttribute('data-html2canvas-ignore') === 'true',
+          onclone: (_document, clonedTarget) => {
+            clonedTarget.querySelectorAll('img').forEach((image) => {
+              if (!image.complete || image.naturalWidth === 0) {
+                image.style.display = 'none';
+              }
+            });
+          },
           scale: 2,
           useCORS: true,
         });
-      } finally {
-        window.clearTimeout(captureTimeout);
+        if (!hasRenderedCanvasContent(canvas)) {
+          throw new Error('POTM_CAPTURE_EMPTY');
+        }
+      } catch (canvasCaptureError) {
+        console.warn('Canvas POTM capture failed; trying html-to-image fallback.', canvasCaptureError);
+        const {toCanvas} = await import('html-to-image');
+        canvas = await toCanvas(exportTarget, {
+          backgroundColor: '#020617',
+          cacheBust: true,
+          pixelRatio: 2,
+          imagePlaceholder: 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=',
+          filter: (element) => element.dataset.html2canvasIgnore !== 'true',
+        });
+        if (!hasRenderedCanvasContent(canvas)) {
+          throw new Error('POTM_CAPTURE_EMPTY');
+        }
       }
 
-      failureStage = 'download';
+      failureStage = 'validation';
       const result = await exportCanvasImageMobile({
         canvasOrDataUrl: canvas,
         fileName,
@@ -143,11 +203,15 @@ export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
         saveFileHandle,
       });
       if (!result.success) {
+        if (String(result.error).startsWith('INVALID_IMAGE:')) {
+          throw new Error('POTM_PNG_INVALID');
+        }
         if (result.error instanceof DOMException && result.error.name === 'AbortError') {
           throw result.error;
         }
         throw new Error(String(result.error || 'POTM image download failed.'));
       }
+      failureStage = 'download';
       keepFallbackOpen = result.method === 'window';
       setExportStatus(keepFallbackOpen
         ? 'وێنەکە لە پەنجەرەیەکی نوێ کراوەتەوە؛ ڕایگرە بۆ پاشەکەوتکردن.'
@@ -156,6 +220,8 @@ export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
       console.error('Failed to export POTM awards image:', error);
       setExportStatus(error instanceof DOMException && error.name === 'AbortError'
         ? 'داگرتنی وێنە پاشگەزبووەوە.'
+        : error instanceof Error && (error.message === 'POTM_CAPTURE_EMPTY' || error.message === 'POTM_PNG_INVALID')
+        ? 'وێنەکە بەتاڵ یان ناتەواو بوو و داونەگیرا؛ تکایە دووبارە هەوڵ بدەوە.'
         : failureStage === 'capture'
         ? 'نەتوانرا وێنەی خەڵاتەکان دروست بکرێت؛ تکایە دووبارە هەوڵ بدەوە.'
         : 'وێنەکە دروست کرا، بەڵام داگرتن سەرکەوتوو نەبوو؛ تکایە دووبارە هەوڵ بدەوە.');
@@ -223,7 +289,7 @@ export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
           </p>
         )}
 
-        {playerName && (champion || award) ? (
+        {playerName && championPlayer ? (
           <div className={`mt-4 rounded-2xl border p-3 sm:p-4 ${
             isOfficial
               ? 'border-amber-300/50 bg-gradient-to-r from-amber-400/15 via-slate-950/90 to-slate-950 shadow-[0_0_26px_rgba(251,191,36,0.1)]'

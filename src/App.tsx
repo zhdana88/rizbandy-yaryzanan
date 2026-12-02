@@ -38,6 +38,7 @@ import { ensurePlayerAvatars } from './utils/avatarHelper';
 import { sanitizeMatchHistory } from './utils/motm';
 import {getEffectivePotmAwards, getMonthlyPotmStandings, sanitizeMonthlyPotmAwards} from './utils/monthlyAwards';
 import { getTodayISODate, KURDISH_MONTH_NAMES } from './utils/dateHelper';
+import {getMatchesAfterCutoff, isValidISODate, resetPlayersToSeasonStats} from './utils/seasonStats';
 import type {Session} from '@supabase/supabase-js';
 import {isConfiguredAdminEmail} from './lib/adminAccess';
 import {
@@ -90,6 +91,7 @@ const QuickRatingModal = lazy(() => import('./components/QuickRatingModal').then
 const DeleteConfirmationModal = lazy(() => import('./components/DeleteConfirmationModal').then(({DeleteConfirmationModal}) => ({default: DeleteConfirmationModal})));
 const StoryViewerModal = lazy(() => import('./components/StoryViewerModal').then(({StoryViewerModal}) => ({default: StoryViewerModal})));
 const ResetConfirmationModal = lazy(() => import('./components/ResetConfirmationModal').then(({ResetConfirmationModal}) => ({default: ResetConfirmationModal})));
+const ResetSeasonStatsModal = lazy(() => import('./components/ResetSeasonStatsModal').then(({ResetSeasonStatsModal}) => ({default: ResetSeasonStatsModal})));
 const AdminLoginModal = lazy(() => import('./components/AdminLoginModal').then(({AdminLoginModal}) => ({default: AdminLoginModal})));
 const FinanceDashboard = lazy(() => import('./components/FinanceDashboard').then(({FinanceDashboard}) => ({default: FinanceDashboard})));
 const LineupBuilder = lazy(() => import('./components/LineupBuilder').then(({LineupBuilder}) => ({default: LineupBuilder})));
@@ -135,6 +137,7 @@ export default function App() {
   // 4. Match History State
   const [matchHistory, setMatchHistory] = useState<MatchRecord[]>(() => initialLoadedState.matchHistory);
   const [potmAwards, setPotmAwards] = useState<MonthlyPotmAward[]>(() => initialLoadedState.potmAwards);
+  const [seasonCutoffDate, setSeasonCutoffDate] = useState<string | undefined>(() => initialLoadedState.seasonCutoffDate);
 
   // 5. Weekly Finance Sessions State
   const [financeSessions, setFinanceSessions] = useState<WeeklyFinanceSession[]>(() => initialLoadedState.financeSessions);
@@ -194,6 +197,7 @@ export default function App() {
   const [isQuickRatingOpen, setIsQuickRatingOpen] = useState(false);
   const [isStoryModalOpen, setIsStoryModalOpen] = useState(false);
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
+  const [isSeasonStatsResetModalOpen, setIsSeasonStatsResetModalOpen] = useState(false);
   const backupFileInputRef = useRef<HTMLInputElement>(null);
   const toastTimeoutRef = useRef<number | undefined>(undefined);
 
@@ -334,6 +338,7 @@ export default function App() {
       setMatchHistory(normalizedState.matchHistory);
       setFinanceSessions(normalizedState.financeSessions);
       setPotmAwards(normalizedState.potmAwards);
+      setSeasonCutoffDate(normalizedState.seasonCutoffDate);
       setCloudRevision((revision) => revision + 1);
       setCloudMissing(false);
       setCloudError('');
@@ -404,6 +409,7 @@ export default function App() {
             setMatchHistory(currentState.matchHistory);
             setFinanceSessions(currentState.financeSessions);
             setPotmAwards(currentState.potmAwards);
+            setSeasonCutoffDate(currentState.seasonCutoffDate);
             setCloudRevision((revision) => revision + 1);
             setCloudMissing(false);
             setCloudError('');
@@ -485,6 +491,10 @@ export default function App() {
     saveFullAppState({potmAwards});
   }, [potmAwards]);
 
+  useEffect(() => {
+    saveFullAppState({seasonCutoffDate});
+  }, [seasonCutoffDate]);
+
   // Android WebView & Browser Background lifecycle hook: guaranteed flush
   useEffect(() => {
     const unregister = registerBackgroundSaveHooks(() => ({
@@ -494,9 +504,10 @@ export default function App() {
       matchHistory,
       financeSessions,
       potmAwards,
+      seasonCutoffDate,
     }));
     return unregister;
-  }, [players, config, themeConfig, matchHistory, financeSessions, potmAwards]);
+  }, [players, config, themeConfig, matchHistory, financeSessions, potmAwards, seasonCutoffDate]);
 
   const showToast = useCallback((text: string, type: 'success' | 'error' = 'success') => {
     setToastMessage({ text, type });
@@ -584,13 +595,14 @@ export default function App() {
         matchHistory,
         financeSessions,
         potmAwards,
+        seasonCutoffDate,
       });
       showToast('هەموو داتاکان (یاریزانان، نمرەکان، پێکهاتە و دارایی) بە مسۆگەری لە مۆبایل و براوزەر پاشەکەوت کران! ✅');
       confetti({ particleCount: 35, spread: 60, origin: { y: 0.8 } });
     } catch (e) {
       showToast('هەڵە لە پاشەکەوتکردنی داتاکان', 'error');
     }
-  }, [config, financeSessions, matchHistory, players, potmAwards, requireAdmin, showToast, themeConfig]);
+  }, [config, financeSessions, matchHistory, players, potmAwards, requireAdmin, seasonCutoffDate, showToast, themeConfig]);
 
   // Batch Rating Save Handler
   const handleSaveBatchRatings = useCallback((updatedPlayers: Player[]) => {
@@ -616,6 +628,7 @@ export default function App() {
         financeSessions,
         lineup: loadFullAppState().lineup,
         potmAwards,
+        seasonCutoffDate,
       };
       const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -628,7 +641,7 @@ export default function App() {
     } catch (e) {
       showToast('نەتوانرا فایلی باکئەپ دابەزێنرێت', 'error');
     }
-  }, [config, financeSessions, matchHistory, players, potmAwards, requireAdmin, showToast, themeConfig]);
+  }, [config, financeSessions, matchHistory, players, potmAwards, requireAdmin, seasonCutoffDate, showToast, themeConfig]);
 
   // Import JSON Backup
   const handleImportBackupJSON = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
@@ -649,7 +662,7 @@ export default function App() {
         if (!data || typeof data !== 'object' || Array.isArray(data)) {
           throw new Error('Backup must contain a JSON object.');
         }
-        const recognizedSections = ['players', 'config', 'themeConfig', 'matchHistory', 'financeSessions', 'lineup', 'potmAwards'];
+        const recognizedSections = ['players', 'config', 'themeConfig', 'matchHistory', 'financeSessions', 'lineup', 'potmAwards', 'seasonCutoffDate'];
         if (!recognizedSections.some((key) => Object.prototype.hasOwnProperty.call(data, key))) {
           throw new Error('Backup does not contain any app-state sections.');
         }
@@ -663,6 +676,7 @@ export default function App() {
           (data.potmAwards !== undefined && !Array.isArray(data.potmAwards)) ||
           (data.config !== undefined && (!data.config || typeof data.config !== 'object' || Array.isArray(data.config))) ||
           (data.themeConfig !== undefined && (!data.themeConfig || typeof data.themeConfig !== 'object' || Array.isArray(data.themeConfig))) ||
+          (data.seasonCutoffDate !== undefined && data.seasonCutoffDate !== null && !isValidISODate(data.seasonCutoffDate)) ||
           (data.lineup !== undefined && data.lineup !== null && !normalizedLineup)
         ) {
           throw new Error('Backup contains an invalid app-state section.');
@@ -686,6 +700,9 @@ export default function App() {
         if (data.potmAwards !== undefined) {
           setPotmAwards(sanitizeMonthlyPotmAwards(data.potmAwards));
         }
+        if (data.seasonCutoffDate !== undefined) {
+          setSeasonCutoffDate(isValidISODate(data.seasonCutoffDate) ? data.seasonCutoffDate : undefined);
+        }
         if (data.lineup !== undefined) {
           saveFullAppState({ lineup: normalizedLineup });
         }
@@ -701,10 +718,14 @@ export default function App() {
   }, [requireAdmin, showToast]);
 
   const currentMonthKey = calendarMonthKey;
+  const seasonMatches = useMemo(
+    () => getMatchesAfterCutoff(matchHistory, seasonCutoffDate),
+    [matchHistory, seasonCutoffDate],
+  );
   const availableRankingMonths = useMemo(
-    () => [...new Set([...getAvailableMatchMonths(matchHistory), currentMonthKey, selectedRankingMonth])]
+    () => [...new Set([...getAvailableMatchMonths(seasonMatches), currentMonthKey, selectedRankingMonth])]
       .sort((a, b) => b.localeCompare(a)),
-    [matchHistory, currentMonthKey, selectedRankingMonth],
+    [seasonMatches, currentMonthKey, selectedRankingMonth],
   );
   const activeMonthKey = rankingPeriodMode === 'specificMonth'
     ? selectedRankingMonth
@@ -720,12 +741,12 @@ export default function App() {
     [players, config],
   );
   const effectivePotmAwards = useMemo(
-    () => getEffectivePotmAwards(potmAwards, players, matchHistory, config, currentMonthKey),
-    [potmAwards, players, matchHistory, config, currentMonthKey],
+    () => getEffectivePotmAwards(potmAwards, players, seasonMatches, config, currentMonthKey),
+    [potmAwards, players, seasonMatches, config, currentMonthKey],
   );
   const monthlyAwardStandings = useMemo(
-    () => getMonthlyPotmStandings(players, matchHistory, activeMonthKey, config),
-    [players, matchHistory, activeMonthKey, config],
+    () => getMonthlyPotmStandings(players, seasonMatches, activeMonthKey, config),
+    [players, seasonMatches, activeMonthKey, config],
   );
   useEffect(() => {
     if (cloudLoading || !isAdmin) return;
@@ -744,12 +765,12 @@ export default function App() {
   const periodPlayers = useMemo(
     () => rankingPeriodMode === 'season'
       ? players
-      : buildPlayersForMonth(players, matchHistory, activeMonthKey),
-    [players, matchHistory, rankingPeriodMode, activeMonthKey],
+      : buildPlayersForMonth(players, seasonMatches, activeMonthKey),
+    [players, seasonMatches, rankingPeriodMode, activeMonthKey],
   );
   const periodRankedPlayers = useMemo(
-    () => rankPlayers(periodPlayers, config),
-    [periodPlayers, config],
+    () => rankPlayers(periodPlayers, config, rankingPeriodMode === 'season'),
+    [periodPlayers, config, rankingPeriodMode],
   );
   const seasonLeaderId = seasonRankedPlayers.find((player) => player.rank === 1)?.id;
   const monthlyLeaderId = effectivePotmAwards.find((award) => award.monthKey === activeMonthKey)?.playerId
@@ -993,7 +1014,7 @@ export default function App() {
       return;
     }
 
-    const standing = getMonthlyPotmStandings(players, matchHistory, monthKey, config)
+    const standing = getMonthlyPotmStandings(players, seasonMatches, monthKey, config)
       .find((entry) => entry.player.id === playerId);
     if (!standing) {
       showToast('نەتوانرا براوەی ئەم مانگە دیاری بکرێت؛ یارییەکانی ئەم مانگە بپشکنە.', 'error');
@@ -1010,7 +1031,7 @@ export default function App() {
       }]);
     showToast(`خەڵاتی ${formatRankingMonth(monthKey)} بۆ ${standing.player.name} تاجی کرا.`);
     confetti({particleCount: 70, spread: 75, origin: {y: 0.65}});
-  }, [config, matchHistory, players, potmAwards, requireAdmin, showToast]);
+  }, [config, players, potmAwards, requireAdmin, seasonMatches, showToast]);
 
   // Handler: Excel Export
   const handleExportExcel = async () => {
@@ -1054,8 +1075,30 @@ export default function App() {
     setMatchHistory(fresh.matchHistory);
     setFinanceSessions(fresh.financeSessions);
     setPotmAwards(fresh.potmAwards);
+    setSeasonCutoffDate(fresh.seasonCutoffDate);
     setIsResetModalOpen(false);
     showToast('داتاکان و وێنەی هەموو یاریزانەکان بە سەرکەوتوویی گەڕێنرانەوە بۆ دۆخی بنەڕەتی خولەکە');
+  };
+
+  const handleOpenSeasonStatsReset = () => {
+    if (!requireAdmin()) return;
+    setIsSeasonStatsResetModalOpen(true);
+  };
+
+  const handleConfirmSeasonStatsReset = (cutoffDate: string) => {
+    if (!requireAdmin()) return;
+    if (!isValidISODate(cutoffDate)) {
+      showToast('بەرواری کۆتایی وەرز دروست نییە.', 'error');
+      return;
+    }
+
+    setPlayers(resetPlayersToSeasonStats(players, matchHistory, cutoffDate));
+    setSeasonCutoffDate(cutoffDate);
+    setPotmAwards([]);
+    setRankingPeriodMode('season');
+    setSelectedRankingMonth(getTodayISODate().slice(0, 7));
+    setIsSeasonStatsResetModalOpen(false);
+    showToast(`ئامارەکانی وەرز نوێکرانەوە؛ یارییەکانی پێش ${cutoffDate} لە وەرزی نوێدا ناژمێردرێن.`);
   };
 
   const positions: { key: PlayerPosition; label: string }[] = [
@@ -1194,6 +1237,7 @@ export default function App() {
         onExportExcel={handleExportExcel}
         onImportExcel={handleImportExcel}
         onResetToDefault={handleResetToDefault}
+        onResetSeasonStats={handleOpenSeasonStatsReset}
         totalPlayersCount={players.length}
         isLiveEditorOpen={isLiveEditorOpen}
         onOpenStoryModal={isAdmin ? openStoryModal : undefined}
@@ -1392,7 +1436,7 @@ export default function App() {
 
             <MonthlyAwardsSection
               players={players}
-              matches={matchHistory}
+              matches={seasonMatches}
               config={config}
               awards={effectivePotmAwards}
               monthOptions={availableRankingMonths}
@@ -1742,6 +1786,15 @@ export default function App() {
             isOpen
             onClose={() => setIsResetModalOpen(false)}
             onConfirmReset={handleConfirmResetToDefault}
+          />
+        )}
+
+        {isAdmin && isSeasonStatsResetModalOpen && (
+          <ResetSeasonStatsModal
+            isOpen
+            initialCutoffDate={getTodayISODate()}
+            onClose={() => setIsSeasonStatsResetModalOpen(false)}
+            onConfirmReset={handleConfirmSeasonStatsReset}
           />
         )}
 
