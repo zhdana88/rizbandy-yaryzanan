@@ -34,6 +34,13 @@ available with browser-local data and displays a Supabase setup warning rather
 than failing during startup. Restart the Vite dev server after changing
 `.env.local`; Vite reads these values when the server starts.
 
+For mobile/LAN testing of weekly sign-ups without the optional signup-table
+migration, also set `SUPABASE_SERVICE_ROLE_KEY` in `.env.local`. The Vite
+development server provides the same server-side `/api/motm` fallback used by
+Vercel; the key stays server-side and must never use a `VITE_` prefix. The
+dev server listens on `0.0.0.0`, so open its LAN address from the phone rather
+than `localhost` (which points back to the phone itself).
+
 The Supabase URL and publishable/anon key are public browser configuration.
 Never add a service-role key, password, or other secret to a `VITE_` variable.
 The app's anonymous read access makes all data in its shared `app_state` row

@@ -1,10 +1,17 @@
-import {supabase} from '../lib/supabase';
+import {fetchCloudAppState} from '../lib/cloudState';
+import {getSupabaseSetupError, supabase} from '../lib/supabase';
+import {sanitizeWeeklyAvailabilitySignups} from './weeklyAvailability';
 import type {WeeklyAvailabilityResponse, WeeklyAvailabilitySignup} from '../types';
 
 export interface WeeklyAvailabilitySubmission {
   signup: WeeklyAvailabilitySignup;
   source: 'table' | 'app_state';
   deviceKey?: string;
+}
+
+export interface WeeklyAvailabilitySignupsSnapshot {
+  signups: WeeklyAvailabilitySignup[];
+  warning?: string;
 }
 
 class WeeklyAvailabilityRejectedError extends Error {
@@ -52,10 +59,39 @@ function getSubmitError(code: unknown): Error {
     shared_state_unavailable: 'داتای هاوبەشی یاری بەردەست نییە؛ تکایە دواتر هەوڵ بدەرەوە.',
     state_conflict: 'هەمان کات داتایەکی تر نوێ کراوەتەوە؛ تکایە جارێکی تر هەوڵ بدەرەوە.',
     invalid_availability: 'زانیاری بەشداری دروست نییە.',
+    invalid_input: 'زانیاری بەشداری دروست نییە.',
     signup_not_found: 'وەڵامی بەشداری بۆ چاککردنەوە نەدۆزرایەوە.',
+    motm_migration_missing: 'پێکهاتەی cloud پێویستە نوێ بکرێتەوە؛ خشتە یان RPC ـی بەشداری لە Supabase بەردەست نییە.',
+    motm_server_auth_failed: 'کلیلی خزمەتگوزاری Supabase لە server هەڵەیە یان ڕەتکراوەتەوە.',
+    motm_unavailable: 'خزمەتگوزاری Supabase نەتوانی وەڵام بدات.',
+    admin_auth_unavailable: 'خزمەتگوزاری پشتڕاستکردنەوەی Supabase بەردەست نییە.',
   };
   const key = typeof code === 'string' ? code : '';
   return new Error(messages[key] || 'نەتوانرا وەڵامی بەشداری لە cloud تۆمار بکرێت.');
+}
+
+function getErrorDetail(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'object' && error !== null) {
+    const record = error as Record<string, unknown>;
+    const code = typeof record.code === 'string' ? record.code : '';
+    const message = typeof record.message === 'string' ? record.message : '';
+    return [code, message].filter(Boolean).join(': ') || 'Unknown error';
+  }
+  return String(error);
+}
+
+function isAvailabilityRejection(code: unknown): code is string {
+  return typeof code === 'string' && [
+    'closed',
+    'expired',
+    'device_locked',
+    'player_locked',
+    'unknown_player',
+    'round_not_found',
+    'invalid_round_deadline',
+    'invalid_availability',
+  ].includes(code);
 }
 
 function parseFallbackSignup(value: unknown): WeeklyAvailabilitySubmission {
@@ -116,8 +152,8 @@ async function requestFallback(
       },
       body: JSON.stringify({action, ...body}),
     });
-  } catch {
-    throw new Error('پەیوەندی cloud سەرکەوتوو نەبوو؛ وەڵام بۆ بەڕێوەبەر نەنێردرا.');
+  } catch (error) {
+    throw new Error(`پەیوەندی بە /api/motm سەرکەوتوو نەبوو: ${getErrorDetail(error)}`);
   }
   let result: unknown;
   try {
@@ -131,33 +167,84 @@ async function requestFallback(
       ? result.error
       : undefined;
     const message = getSubmitError(errorCode).message;
-    if ([
-      'closed',
-      'expired',
-      'device_locked',
-      'player_locked',
-      'unknown_player',
-      'round_not_found',
-      'invalid_round_deadline',
-      'invalid_availability',
-      'signup_not_found',
-    ].includes(typeof errorCode === 'string' ? errorCode : '')) {
+    if (isAvailabilityRejection(errorCode) || errorCode === 'signup_not_found') {
       throw new WeeklyAvailabilityRejectedError(message);
     }
-    throw new Error(message);
+    const detail = typeof result === 'object' && result !== null && !Array.isArray(result)
+      && 'detail' in result && typeof result.detail === 'string'
+      ? result.detail
+      : '';
+    throw new Error([
+      message,
+      `HTTP ${response.status}${typeof errorCode === 'string' ? ` (${errorCode})` : ''}`,
+      detail,
+    ].filter(Boolean).join(' — '));
   }
   return result;
 }
 
-export async function fetchWeeklyAvailabilitySignups(roundId: string): Promise<WeeklyAvailabilitySignup[]> {
-  const client = getClient();
-  const {data, error} = await client
-    .from('weekly_availability_signups')
-    .select('round_id, player_id, response, updated_at')
-    .eq('round_id', roundId)
-    .order('updated_at', {ascending: true});
-  if (error) throw error;
-  return data.map(parseSignup);
+function mergeSignups(
+  first: WeeklyAvailabilitySignup[],
+  second: WeeklyAvailabilitySignup[],
+): WeeklyAvailabilitySignup[] {
+  const merged = new Map<string, WeeklyAvailabilitySignup>();
+  [...first, ...second].forEach((entry) => {
+    const key = `${entry.roundId}\u0000${entry.playerId}`;
+    const current = merged.get(key);
+    if (!current || Date.parse(entry.updatedAt) > Date.parse(current.updatedAt)) {
+      merged.set(key, entry);
+    }
+  });
+  return sanitizeWeeklyAvailabilitySignups([...merged.values()]);
+}
+
+export async function fetchWeeklyAvailabilitySignups(
+  roundId: string,
+): Promise<WeeklyAvailabilitySignupsSnapshot> {
+  if (!supabase) {
+    throw new Error(getSupabaseSetupError() || 'Supabase is not configured.');
+  }
+
+  let tableSignups: WeeklyAvailabilitySignup[] = [];
+  let tableError: unknown;
+  try {
+    const {data, error} = await supabase
+      .from('weekly_availability_signups')
+      .select('round_id, player_id, response, updated_at')
+      .eq('round_id', roundId)
+      .order('updated_at', {ascending: true});
+    if (error) throw error;
+    tableSignups = data.map(parseSignup);
+  } catch (error) {
+    tableError = error;
+  }
+
+  let appStateSignups: WeeklyAvailabilitySignup[] = [];
+  let appStateError: unknown;
+  try {
+    const sharedState = await fetchCloudAppState(supabase);
+    appStateSignups = (sharedState?.availabilitySignups ?? [])
+      .filter((signup) => signup.roundId === roundId);
+  } catch (error) {
+    appStateError = error;
+  }
+
+  if (tableError && appStateError) {
+    throw new Error(
+      `نەتوانرا وەڵامەکانی بەشداری لە هیچ‌کام لە دوو خەزنکەرەوەکە بخوێندرێنەوە. `
+      + `signup table: ${getErrorDetail(tableError)}; app_state: ${getErrorDetail(appStateError)}`,
+    );
+  }
+
+  return {
+    signups: mergeSignups(tableSignups, appStateSignups),
+    ...(appStateError
+      ? {warning: `وەڵامەکانی app_state نوێ نەکرانەوە: ${getErrorDetail(appStateError)}`}
+      : {}),
+    ...(tableError && !appStateError && appStateSignups.length === 0
+      ? {warning: `خشتەی signup بەردەست نییە؛ app_state بەردەستە بەڵام هیچ وەڵامێکی ئەم خولەی تێدا نییە. ${getErrorDetail(tableError)}`}
+      : {}),
+  };
 }
 
 export async function submitWeeklyAvailability(
@@ -167,6 +254,7 @@ export async function submitWeeklyAvailability(
   deviceToken: string,
   useAppStateFallback = false,
 ): Promise<WeeklyAvailabilitySubmission> {
+  let rpcError: unknown;
   if (supabase && !useAppStateFallback) {
     try {
       const {data, error} = await supabase.rpc('weekly_availability_submit', {
@@ -191,19 +279,32 @@ export async function submitWeeklyAvailability(
       const result = typeof data === 'object' && data !== null && !Array.isArray(data)
         ? data as Record<string, unknown>
         : {};
-      throw new WeeklyAvailabilityRejectedError(getSubmitError(result.error).message);
+      if (isAvailabilityRejection(result.error)) {
+        throw new WeeklyAvailabilityRejectedError(getSubmitError(result.error).message);
+      }
+      throw new Error(
+        `Supabase RPC weekly_availability_submit returned ${String(result.error ?? 'an invalid response')}.`,
+      );
     } catch (error) {
       if (error instanceof WeeklyAvailabilityRejectedError) throw error;
+      rpcError = error;
     }
   }
 
-  const result = await requestFallback('availability-submit', {
-    roundId,
-    playerId,
-    response,
-    deviceToken,
-  });
-  return parseFallbackSignup(result);
+  try {
+    const result = await requestFallback('availability-submit', {
+      roundId,
+      playerId,
+      response,
+      deviceToken,
+    });
+    return parseFallbackSignup(result);
+  } catch (fallbackError) {
+    if (!rpcError) throw fallbackError;
+    throw new Error(
+      `Supabase RPC failed: ${getErrorDetail(rpcError)}; /api/motm fallback failed: ${getErrorDetail(fallbackError)}`,
+    );
+  }
 }
 
 export async function adminUpdateWeeklyAvailability(

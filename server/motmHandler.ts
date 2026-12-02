@@ -17,6 +17,7 @@ class HandlerError extends Error {
   constructor(
     public readonly status: number,
     public readonly code: string,
+    public readonly detail?: string,
   ) {
     super(code);
   }
@@ -89,13 +90,18 @@ async function readJsonBody(request: Request): Promise<unknown> {
   }
 }
 
-function getSupabaseConfig(env: Environment): {url: string; anonKey: string; serviceKey: string} {
+function getSupabaseConfig(env: Environment): {url: string; anonKey?: string; serviceKey: string} {
   const url = (env.SUPABASE_URL?.trim() || env.VITE_SUPABASE_URL?.trim())?.replace(/\/+$/, '');
   const anonKey = env.SUPABASE_ANON_KEY?.trim() || env.VITE_SUPABASE_ANON_KEY?.trim();
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-  if (!url || !anonKey || !serviceKey) {
-    console.error('[MOTM] Supabase server configuration is incomplete.');
-    throw new HandlerError(503, 'server_config_missing');
+  const missing = [
+    !url && 'SUPABASE_URL or VITE_SUPABASE_URL',
+    !serviceKey && 'SUPABASE_SERVICE_ROLE_KEY',
+  ].filter(Boolean);
+  if (!url || !serviceKey) {
+    const detail = `Missing server environment variable(s): ${missing.join(', ')}.`;
+    console.error(`[MOTM] ${detail}`);
+    throw new HandlerError(503, 'server_config_missing', detail);
   }
   return {url, anonKey, serviceKey};
 }
@@ -146,13 +152,14 @@ async function fetchBackendJson(
       : 'unknown';
     const errorCode = rawErrorCode.replace(/[^A-Za-z0-9_-]/gu, '').slice(0, 40) || 'unknown';
     console.error(`[MOTM] Supabase request failed (${response.status}; ${errorCode}).`);
+    const detail = `Supabase REST returned HTTP ${response.status} (${errorCode}).`;
     if (['PGRST202', 'PGRST204', 'PGRST205', '42883', '42P01'].includes(errorCode)) {
-      throw new HandlerError(503, 'motm_migration_missing');
+      throw new HandlerError(503, 'motm_migration_missing', detail);
     }
     if (response.status === 401 || response.status === 403) {
-      throw new HandlerError(503, 'motm_server_auth_failed');
+      throw new HandlerError(503, 'motm_server_auth_failed', detail);
     }
-    throw new HandlerError(503, 'motm_unavailable');
+    throw new HandlerError(503, 'motm_unavailable', detail);
   }
   return payload;
 }
@@ -732,14 +739,34 @@ export async function handleMotmRequest(
       return await handleFallbackAvailabilitySubmit(body, url, serviceKey);
     }
     if (body.action === 'availability-admin-update') {
+      if (!anonKey) {
+        throw new HandlerError(
+          503,
+          'server_config_missing',
+          'Missing server environment variable: SUPABASE_ANON_KEY or VITE_SUPABASE_ANON_KEY.',
+        );
+      }
       return await handleFallbackAvailabilityAdminUpdate(request, body, url, anonKey, serviceKey);
+    }
+    if (!anonKey) {
+      throw new HandlerError(
+        503,
+        'server_config_missing',
+        'Missing server environment variable: SUPABASE_ANON_KEY or VITE_SUPABASE_ANON_KEY.',
+      );
     }
     return await handleAdminAction(request, body, url, anonKey, serviceKey);
   } catch (error) {
     if (error instanceof HandlerError) {
-      return jsonResponse(error.status, {error: error.code});
+      return jsonResponse(error.status, {
+        error: error.code,
+        ...(error.detail ? {detail: error.detail} : {}),
+      });
     }
     console.error('[MOTM] Unexpected request failure.', error);
-    return jsonResponse(500, {error: 'motm_unavailable'});
+    return jsonResponse(500, {
+      error: 'motm_unavailable',
+      detail: 'Unexpected server error; inspect the Vercel function logs for the request.',
+    });
   }
 }

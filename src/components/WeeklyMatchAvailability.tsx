@@ -163,6 +163,7 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
   });
   const [newTargetSize, setNewTargetSize] = useState(14);
   const initializedSelection = useRef(new Set<string>());
+  const localOnlySignupKeys = useRef(new Set<string>());
   const playerMap = useMemo(() => new Map(players.map((player) => [player.id, player])), [players]);
   const rawPlayerMap = useMemo(() => new Map(rawPlayers.map((player) => [player.id, player])), [rawPlayers]);
   const signupByPlayer = useMemo(() => new Map(signups.map((signup) => [signup.playerId, signup])), [signups]);
@@ -212,6 +213,7 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
     }
 
     let active = true;
+    let refreshInProgress = false;
     setSignups(availabilitySignups.filter((entry) => entry.roundId === selectedRound.id));
     setLoadedRoundId('');
     setSignupsLoading(true);
@@ -230,37 +232,55 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
           });
         },
         (message) => {
-          if (active) setCloudError(message);
+          if (active) setCloudError(`پەیوەندی ڕاستەوخۆی signup پچڕا؛ نوێکردنەوەی خۆکار بەردەوامە. ${message}`);
         },
       );
     } catch (error) {
       setCloudError(error instanceof Error ? error.message : 'پەیوەندی cloud بەردەست نییە.');
     }
 
-    void fetchWeeklyAvailabilitySignups(selectedRound.id).then((entries) => {
-      if (!active) return;
-      setSignups((current) => {
-        return mergeSignups(current, [...availabilitySignups, ...entries]);
-      });
-      setLoadedRoundId(selectedRound.id);
-    }).catch((error: unknown) => {
-      if (!active) return;
-      setSignups((current) => mergeSignups(
-        current,
-        availabilitySignups.filter((entry) => entry.roundId === selectedRound.id),
-      ));
-      setLoadedRoundId(selectedRound.id);
-      setCloudError(error instanceof Error
-        ? `خشتەی cloud بەردەست نییە؛ وەڵامە هاوبەشەکان لە app_state دەخوێندرێنەوە. ${error.message}`
-        : 'خشتەی cloud بەردەست نییە؛ وەڵامە هاوبەشەکان لە app_state دەخوێندرێنەوە.');
-    }).finally(() => {
-      if (active) {
-        setSignupsLoading(false);
+    const refreshSignups = async (initialLoad = false): Promise<void> => {
+      if (refreshInProgress) return;
+      refreshInProgress = true;
+      try {
+        const snapshot = await fetchWeeklyAvailabilitySignups(selectedRound.id);
+        if (!active) return;
+        setSignups((current) => mergeSignups(current, snapshot.signups));
+        setLoadedRoundId(selectedRound.id);
+        snapshot.signups.forEach((signup) => {
+          localOnlySignupKeys.current.delete(`${signup.roundId}\u0000${signup.playerId}`);
+        });
+        const hasLocalOnlyResponse = [...localOnlySignupKeys.current]
+          .some((key) => key.startsWith(`${selectedRound.id}\u0000`));
+        if (snapshot.warning) {
+          setCloudError(snapshot.warning);
+        } else if (!hasLocalOnlyResponse) {
+          setCloudError('');
+        }
+      } catch (error: unknown) {
+        if (!active) return;
+        setSignups((current) => mergeSignups(
+          current,
+          availabilitySignups.filter((entry) => entry.roundId === selectedRound.id),
+        ));
+        setLoadedRoundId(selectedRound.id);
+        setCloudError(error instanceof Error
+          ? `نەتوانرا وەڵامە هاوبەشەکان لە cloud بخوێندرێنەوە: ${error.message}`
+          : 'نەتوانرا وەڵامە هاوبەشەکان لە cloud بخوێندرێنەوە.');
+      } finally {
+        refreshInProgress = false;
+        if (active && initialLoad) setSignupsLoading(false);
       }
-    });
+    };
+
+    void refreshSignups(true);
+    const pollingTimer = window.setInterval(() => {
+      void refreshSignups();
+    }, 15_000);
 
     return () => {
       active = false;
+      window.clearInterval(pollingTimer);
       unsubscribe();
     };
   }, [selectedRound?.id]);
@@ -449,7 +469,12 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
         setAnnouncementStatus('');
         onFallbackSignup(optimisticSignup);
         saveDevicePlayerLock(selectedRound.id, selectedPlayerId);
-        setCloudError('وەڵامەکەت تەنها لەم ئامێرەدا پاشەکەوت کرا؛ بەهۆی نەبوونی پەیوەندی cloud، بەڕێوەبەر هێشتا وەڵامەکەت وەرنەگرتووە.');
+        localOnlySignupKeys.current.add(`${selectedRound.id}\u0000${selectedPlayerId}`);
+        console.error('[WeeklyAvailability] Remote signup submission failed.', error);
+        const reason = error instanceof Error ? error.message : String(error);
+        setCloudError(
+          `وەڵامەکەت تەنها لەم ئامێرەدا پاشەکەوت کرا؛ بەڕێوەبەر هێشتا وەڵامەکەت وەرنەگرتووە. هۆکار: ${reason}`,
+        );
       } else {
         setSignups((current) => {
           const withoutOptimistic = current.filter((entry) => (
