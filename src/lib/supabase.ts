@@ -23,9 +23,48 @@ export interface Database {
         Update: {id?: string; state?: Json; updated_at?: string};
         Relationships: [];
       };
+      weekly_availability_signups: {
+        Row: {
+          round_id: string;
+          player_id: string;
+          response: 'coming' | 'maybe' | 'not_coming';
+          updated_at: string;
+        };
+        Insert: {
+          round_id: string;
+          player_id: string;
+          response: 'coming' | 'maybe' | 'not_coming';
+          updated_at?: string;
+        };
+        Update: {
+          round_id?: string;
+          player_id?: string;
+          response?: 'coming' | 'maybe' | 'not_coming';
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: {[_ in never]: never};
-    Functions: {[_ in never]: never};
+    Functions: {
+      weekly_availability_submit: {
+        Args: {
+          p_round_id: string;
+          p_player_id: string;
+          p_response: 'coming' | 'maybe' | 'not_coming';
+          p_device_token: string;
+        };
+        Returns: Json;
+      };
+      weekly_availability_admin_update: {
+        Args: {
+          p_round_id: string;
+          p_player_id: string;
+          p_response: 'coming' | 'maybe' | 'not_coming';
+        };
+        Returns: boolean;
+      };
+    };
     Enums: {[_ in never]: never};
     CompositeTypes: {[_ in never]: never};
   };

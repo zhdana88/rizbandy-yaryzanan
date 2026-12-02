@@ -76,7 +76,8 @@ availability, monitor both the hosting deployment and Supabase project status.
    [`supabase/migrations/20261122000000_repair_public_app_state_access.sql`](./supabase/migrations/20261122000000_repair_public_app_state_access.sql),
    [`supabase/migrations/20261125000000_secure_motm_ballots.sql`](./supabase/migrations/20261125000000_secure_motm_ballots.sql),
    [`supabase/migrations/20261126000000_motm_duel_and_device_ballots.sql`](./supabase/migrations/20261126000000_motm_duel_and_device_ballots.sql),
-   [`supabase/migrations/20261127000000_allow_anonymous_device_motm_votes.sql`](./supabase/migrations/20261127000000_allow_anonymous_device_motm_votes.sql).
+   [`supabase/migrations/20261127000000_allow_anonymous_device_motm_votes.sql`](./supabase/migrations/20261127000000_allow_anonymous_device_motm_votes.sql),
+   [`supabase/migrations/20261202000000_weekly_match_availability.sql`](./supabase/migrations/20261202000000_weekly_match_availability.sql).
    The first creates a single shared state row table, an owner membership
    table, RLS policies, and enables Realtime. The later migrations explicitly
    revoke broad table grants and re-apply the allowlisted policies. The app
@@ -90,7 +91,9 @@ availability, monitor both the hosting deployment and Supabase project status.
    route exclusive table access, and schedules server-side expiration
    resolution every minute with Supabase's `pg_cron` extension. The follow-up
    MOTM migration adds the two-candidate duel and persistent browser-token
-   ballot constraint.
+   ballot constraint. The weekly availability migration adds public read-only
+   response rows, private per-device/player locks, validated sign-up RPCs, and
+   Realtime updates without granting visitors write access to `app_state`.
 3. In **Authentication → Providers → Email**, enable password sign-in and
    disable public sign-ups. In **Authentication → Users**, ensure the
    `zhdana88@gmail.com` user exists and has a password configured. If the
@@ -179,6 +182,25 @@ Set `SUPABASE_SERVICE_ROLE_KEY` in the server environment alongside
 same-origin `/api/motm` handler is available through both `api/motm.ts` (Vercel) and
 `functions/api/motm.ts` (Cloudflare Pages). Do not deploy the frontend voting
 path until the SQL migration and server secret are configured.
+
+## Weekly match availability and squad selection
+
+The **بەشداری یاری** view lets an admin publish a dated sign-up round with a
+deadline and squad target, then copy a Kurdish Messenger invitation containing a
+shareable `?availability=<round-id>` link. Players choose their roster identity
+and respond as coming, maybe, or not coming. Responses are validated against the
+shared player roster and deadline in PostgreSQL, protected by a persistent
+browser token plus per-round player/device uniqueness, and broadcast through
+Supabase Realtime. Device tokens are stored in a private table; only player
+responses are publicly readable.
+
+Admins can correct a response, reopen/close a round, select a balanced squad,
+review recent participation/rest suggestions and position coverage, and copy a
+final squad announcement. Applying an even squad of 12–20 players creates the
+existing 6v6 lineup with its configured substitutes and saves it through the
+normal lineup/cloud state path. Past rounds and responses remain available as
+the attendance archive. Apply the weekly availability migration above before
+using sign-up links; local Vite-only development does not provide Supabase.
 
 ## Cloudflare AI Gateway (Workers AI)
 

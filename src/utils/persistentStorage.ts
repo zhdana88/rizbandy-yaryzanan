@@ -6,6 +6,7 @@ import {
   WeeklyFinanceSession, 
   LineupMatchState,
   MonthlyPotmAward,
+  WeeklyAvailabilityRound,
 } from '../types';
 import { INITIAL_PLAYERS } from '../data/initialPlayers';
 import { DEFAULT_CONFIG } from './rankingCalculator';
@@ -13,6 +14,7 @@ import { ensurePlayerAvatars } from './avatarHelper';
 import { sanitizeMatchHistory } from './motm';
 import { sanitizeMonthlyPotmAwards } from './monthlyAwards';
 import { isValidISODate } from './seasonStats';
+import {sanitizeWeeklyAvailabilityRounds} from './weeklyAvailability';
 
 // Master unified storage key as requested
 export const GLOBAL_APP_STATE_KEY = 'FOOTBALL_APP_STATE_V1';
@@ -47,6 +49,7 @@ export interface FullAppState {
   lineup: LineupMatchState | null;
   potmAwards: MonthlyPotmAward[];
   seasonCutoffDate?: string;
+  availabilityRounds: WeeklyAvailabilityRound[];
 }
 
 function hasValidLineupStructure(value: unknown): value is LineupMatchState {
@@ -202,6 +205,7 @@ export function loadFullAppState(): FullAppState {
       lineup: normalizeLineupMatchState(master.lineup),
       potmAwards: sanitizeMonthlyPotmAwards(master.potmAwards),
       seasonCutoffDate: isValidISODate(master.seasonCutoffDate) ? master.seasonCutoffDate : undefined,
+      availabilityRounds: sanitizeWeeklyAvailabilityRounds(master.availabilityRounds),
     };
   }
 
@@ -242,6 +246,7 @@ export function loadFullAppState(): FullAppState {
     lineup: resolvedLineup,
     potmAwards: [],
     seasonCutoffDate: undefined,
+    availabilityRounds: [],
   };
 
   // If this was first time or had modular data, write to master key for fast next boot
@@ -374,6 +379,7 @@ export function clearAllStoredData(): FullAppState {
     financeSessions: [],
     lineup: null,
     potmAwards: [],
+    availabilityRounds: [],
   };
 
   safeSetJSON(GLOBAL_APP_STATE_KEY, freshState);

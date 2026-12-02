@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
-import { Player, ComputedPlayerStats, RankingConfig, MatchRecord, PlayerPosition, ThemeConfig, WeeklyFinanceSession, MonthlyPotmAward } from './types';
+import { Player, ComputedPlayerStats, RankingConfig, MatchRecord, PlayerPosition, ThemeConfig, WeeklyFinanceSession, MonthlyPotmAward, WeeklyAvailabilityRound, LineupMatchState } from './types';
 import { INITIAL_PLAYERS } from './data/initialPlayers';
 import {
   buildPlayersForMonth,
@@ -50,6 +50,8 @@ import {
   updateCloudAppState,
 } from './lib/cloudState';
 import {getSupabaseSetupError, supabase} from './lib/supabase';
+import {autoBalanceTeams} from './utils/teamBalanceCalculator';
+import {sanitizeWeeklyAvailabilityRounds} from './utils/weeklyAvailability';
 import { 
   loadFullAppState, 
   saveFullAppState, 
@@ -63,6 +65,7 @@ import {
   GLOBAL_APP_STATE_KEY,
   DEFAULT_THEME,
   normalizeLineupMatchState,
+  saveLineupToStorage,
 } from './utils/persistentStorage';
 import type {FullAppState} from './utils/persistentStorage';
 
@@ -95,6 +98,7 @@ const ResetSeasonStatsModal = lazy(() => import('./components/ResetSeasonStatsMo
 const AdminLoginModal = lazy(() => import('./components/AdminLoginModal').then(({AdminLoginModal}) => ({default: AdminLoginModal})));
 const FinanceDashboard = lazy(() => import('./components/FinanceDashboard').then(({FinanceDashboard}) => ({default: FinanceDashboard})));
 const LineupBuilder = lazy(() => import('./components/LineupBuilder').then(({LineupBuilder}) => ({default: LineupBuilder})));
+const WeeklyMatchAvailability = lazy(() => import('./components/WeeklyMatchAvailability').then(({WeeklyMatchAvailability}) => ({default: WeeklyMatchAvailability})));
 
 function getErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error) return error.message;
@@ -141,6 +145,9 @@ export default function App() {
 
   // 5. Weekly Finance Sessions State
   const [financeSessions, setFinanceSessions] = useState<WeeklyFinanceSession[]>(() => initialLoadedState.financeSessions);
+  const [availabilityRounds, setAvailabilityRounds] = useState<WeeklyAvailabilityRound[]>(
+    () => initialLoadedState.availabilityRounds,
+  );
 
   // UI States
   const [session, setSession] = useState<Session | null>(null);
@@ -170,7 +177,10 @@ export default function App() {
   const cloudSaveQueue = useRef<Promise<void>>(Promise.resolve());
   const hasReceivedRealtimeUpdate = useRef(false);
   const hasStartedCloudInitialization = useRef(false);
-  const [activeTab, setActiveTab] = useState<'standings' | 'lineup' | 'finance'>('standings');
+  const [activeTab, setActiveTab] = useState<'standings' | 'lineup' | 'finance' | 'availability'>(
+    () => new URLSearchParams(window.location.search).has('availability') ? 'availability' : 'standings',
+  );
+  const sharedAvailabilityRoundId = new URLSearchParams(window.location.search).get('availability') || undefined;
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedPosition, setSelectedPosition] = useState<PlayerPosition>('all');
   const [rankingPeriodMode, setRankingPeriodMode] = useState<RankingPeriodMode>('season');
@@ -339,6 +349,7 @@ export default function App() {
       setFinanceSessions(normalizedState.financeSessions);
       setPotmAwards(normalizedState.potmAwards);
       setSeasonCutoffDate(normalizedState.seasonCutoffDate);
+      setAvailabilityRounds(normalizedState.availabilityRounds);
       setCloudRevision((revision) => revision + 1);
       setCloudMissing(false);
       setCloudError('');
@@ -410,6 +421,7 @@ export default function App() {
             setFinanceSessions(currentState.financeSessions);
             setPotmAwards(currentState.potmAwards);
             setSeasonCutoffDate(currentState.seasonCutoffDate);
+            setAvailabilityRounds(currentState.availabilityRounds);
             setCloudRevision((revision) => revision + 1);
             setCloudMissing(false);
             setCloudError('');
@@ -495,6 +507,10 @@ export default function App() {
     saveFullAppState({seasonCutoffDate});
   }, [seasonCutoffDate]);
 
+  useEffect(() => {
+    saveFullAppState({availabilityRounds});
+  }, [availabilityRounds]);
+
   // Android WebView & Browser Background lifecycle hook: guaranteed flush
   useEffect(() => {
     const unregister = registerBackgroundSaveHooks(() => ({
@@ -505,9 +521,10 @@ export default function App() {
       financeSessions,
       potmAwards,
       seasonCutoffDate,
+      availabilityRounds,
     }));
     return unregister;
-  }, [players, config, themeConfig, matchHistory, financeSessions, potmAwards, seasonCutoffDate]);
+  }, [players, config, themeConfig, matchHistory, financeSessions, potmAwards, seasonCutoffDate, availabilityRounds]);
 
   const showToast = useCallback((text: string, type: 'success' | 'error' = 'success') => {
     setToastMessage({ text, type });
@@ -596,13 +613,14 @@ export default function App() {
         financeSessions,
         potmAwards,
         seasonCutoffDate,
+        availabilityRounds,
       });
       showToast('هەموو داتاکان (یاریزانان، نمرەکان، پێکهاتە و دارایی) بە مسۆگەری لە مۆبایل و براوزەر پاشەکەوت کران! ✅');
       confetti({ particleCount: 35, spread: 60, origin: { y: 0.8 } });
     } catch (e) {
       showToast('هەڵە لە پاشەکەوتکردنی داتاکان', 'error');
     }
-  }, [config, financeSessions, matchHistory, players, potmAwards, requireAdmin, seasonCutoffDate, showToast, themeConfig]);
+  }, [availabilityRounds, config, financeSessions, matchHistory, players, potmAwards, requireAdmin, seasonCutoffDate, showToast, themeConfig]);
 
   // Batch Rating Save Handler
   const handleSaveBatchRatings = useCallback((updatedPlayers: Player[]) => {
@@ -629,6 +647,7 @@ export default function App() {
         lineup: loadFullAppState().lineup,
         potmAwards,
         seasonCutoffDate,
+        availabilityRounds,
       };
       const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -641,7 +660,7 @@ export default function App() {
     } catch (e) {
       showToast('نەتوانرا فایلی باکئەپ دابەزێنرێت', 'error');
     }
-  }, [config, financeSessions, matchHistory, players, potmAwards, requireAdmin, seasonCutoffDate, showToast, themeConfig]);
+  }, [availabilityRounds, config, financeSessions, matchHistory, players, potmAwards, requireAdmin, seasonCutoffDate, showToast, themeConfig]);
 
   // Import JSON Backup
   const handleImportBackupJSON = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
@@ -662,13 +681,16 @@ export default function App() {
         if (!data || typeof data !== 'object' || Array.isArray(data)) {
           throw new Error('Backup must contain a JSON object.');
         }
-        const recognizedSections = ['players', 'config', 'themeConfig', 'matchHistory', 'financeSessions', 'lineup', 'potmAwards', 'seasonCutoffDate'];
+        const recognizedSections = ['players', 'config', 'themeConfig', 'matchHistory', 'financeSessions', 'lineup', 'potmAwards', 'seasonCutoffDate', 'availabilityRounds'];
         if (!recognizedSections.some((key) => Object.prototype.hasOwnProperty.call(data, key))) {
           throw new Error('Backup does not contain any app-state sections.');
         }
         const normalizedLineup = data.lineup === undefined || data.lineup === null
           ? data.lineup
           : normalizeLineupMatchState(data.lineup);
+        const normalizedAvailabilityRounds = data.availabilityRounds === undefined
+          ? undefined
+          : sanitizeWeeklyAvailabilityRounds(data.availabilityRounds);
         if (
           (data.players !== undefined && !Array.isArray(data.players)) ||
           (data.matchHistory !== undefined && !Array.isArray(data.matchHistory)) ||
@@ -677,6 +699,8 @@ export default function App() {
           (data.config !== undefined && (!data.config || typeof data.config !== 'object' || Array.isArray(data.config))) ||
           (data.themeConfig !== undefined && (!data.themeConfig || typeof data.themeConfig !== 'object' || Array.isArray(data.themeConfig))) ||
           (data.seasonCutoffDate !== undefined && data.seasonCutoffDate !== null && !isValidISODate(data.seasonCutoffDate)) ||
+          (data.availabilityRounds !== undefined && !Array.isArray(data.availabilityRounds)) ||
+          (Array.isArray(data.availabilityRounds) && normalizedAvailabilityRounds?.length !== data.availabilityRounds.length) ||
           (data.lineup !== undefined && data.lineup !== null && !normalizedLineup)
         ) {
           throw new Error('Backup contains an invalid app-state section.');
@@ -705,6 +729,9 @@ export default function App() {
         }
         if (data.lineup !== undefined) {
           saveFullAppState({ lineup: normalizedLineup });
+        }
+        if (data.availabilityRounds !== undefined) {
+          setAvailabilityRounds(normalizedAvailabilityRounds || []);
         }
 
         showToast('هەموو داتاکانی فایلی باکئەپ بە سەرکەوتوویی گەڕێندرانەوە! ✅');
@@ -740,6 +767,101 @@ export default function App() {
     () => rankPlayers(players, config),
     [players, config],
   );
+  const handleAvailabilityRoundsChange = useCallback((nextRounds: WeeklyAvailabilityRound[]) => {
+    if (!requireAdmin()) return;
+    const safeRounds = sanitizeWeeklyAvailabilityRounds(nextRounds);
+    setAvailabilityRounds(safeRounds);
+    saveFullAppState({availabilityRounds: safeRounds});
+  }, [requireAdmin]);
+
+  const handleApplyAvailabilitySquad = useCallback((round: WeeklyAvailabilityRound) => {
+    if (!requireAdmin()) return;
+    const targetSize = round.targetSquadSize;
+    if (targetSize < 12 || targetSize > 20 || targetSize % 2 !== 0
+      || round.selectedPlayerIds.length !== targetSize) {
+      showToast('ژمارەی سکواڵ گونجاو نییە بۆ پێکهاتەی ٦v٦.', 'error');
+      return;
+    }
+
+    const selected = seasonRankedPlayers.filter((player) => round.selectedPlayerIds.includes(player.id));
+    if (selected.length !== targetSize || selected.some((player) => player.status === 'injured')) {
+      showToast('یاریزانانی هەڵبژێردراو ناتەواون یان یاریزانێکی برینداریان تێدایە.', 'error');
+      return;
+    }
+
+    const subCount = targetSize / 2 - 6;
+    const balanced = autoBalanceTeams(selected, subCount);
+    if (
+      balanced.startersA.length !== 6
+      || balanced.startersB.length !== 6
+      || balanced.subsA.length !== subCount
+      || balanced.subsB.length !== subCount
+    ) {
+      showToast('نەتوانرا هەموو یاریزانانی سکواڵ لە پێکهاتەدا دابەش بکرێن.', 'error');
+      return;
+    }
+
+    const playerById = new Map(selected.map((player) => [player.id, player]));
+    const arrangeTeam = (starterIds: string[], substituteIds: string[]) => {
+      const remaining = [...starterIds, ...substituteIds]
+        .map((playerId) => playerById.get(playerId))
+        .filter((player): player is (typeof selected)[number] => Boolean(player));
+      const preferredRoles = ['goalkeeper', 'defender', 'defender', 'midfield', 'midfield', 'forward'];
+      const starters = preferredRoles.map((role) => {
+        const rolePlayers = remaining
+          .filter((player) => player.position === role)
+          .sort((a, b) => b.fairScore - a.fairScore || b.fairRating - a.fairRating || a.rank - b.rank);
+        const candidates = rolePlayers.length > 0
+          ? rolePlayers
+          : [...remaining].sort((a, b) => (
+            b.fairScore - a.fairScore || b.fairRating - a.fairRating || a.rank - b.rank
+          ));
+        const chosen = candidates[0];
+        if (!chosen) return null;
+        remaining.splice(remaining.findIndex((player) => player.id === chosen.id), 1);
+        return chosen.id;
+      });
+      const substitutes = remaining
+        .sort((a, b) => b.fairScore - a.fairScore || b.fairRating - a.fairRating || a.rank - b.rank)
+        .map((player) => player.id);
+      return {starters, substitutes};
+    };
+    const teamA = arrangeTeam(balanced.startersA, balanced.subsA);
+    const teamB = arrangeTeam(balanced.startersB, balanced.subsB);
+
+    const matchDate = new Date(round.matchDateTime);
+    const date = Number.isFinite(matchDate.getTime())
+      ? `${matchDate.getFullYear()}-${String(matchDate.getMonth() + 1).padStart(2, '0')}-${String(matchDate.getDate()).padStart(2, '0')}`
+      : getTodayISODate();
+    const lineup: LineupMatchState = {
+      id: `weekly-squad-${round.id}`,
+      title: 'سکواڵی یاری هەفتانە • ٦ بەرامبەر ٦',
+      date,
+      subCount,
+      teamA: {
+        name: 'تیمی زەرد 🟡',
+        color: 'yellow',
+        formation: '1-2-2-1',
+        starterIds: teamA.starters,
+        substituteIds: teamA.substitutes,
+      },
+      teamB: {
+        name: 'تیمی شین 🔵',
+        color: 'blue',
+        formation: '1-2-2-1',
+        starterIds: teamB.starters,
+        substituteIds: teamB.substitutes,
+      },
+    };
+
+    saveLineupToStorage(lineup);
+    handleAvailabilityRoundsChange(availabilityRounds.map((entry) => (
+      entry.id === round.id ? {...entry, squadAppliedAt: new Date().toISOString()} : entry
+    )));
+    setActiveTab('lineup');
+    showToast(`سکواڵی ${targetSize} یاریزان بە سەرکەوتوویی بۆ پێکهاتەی کۆتایی نێردرا.`);
+  }, [availabilityRounds, handleAvailabilityRoundsChange, requireAdmin, seasonRankedPlayers, showToast]);
+
   const effectivePotmAwards = useMemo(
     () => getEffectivePotmAwards(potmAwards, players, seasonMatches, config, currentMonthKey),
     [potmAwards, players, seasonMatches, config, currentMonthKey],
@@ -1072,6 +1194,7 @@ export default function App() {
     setFinanceSessions(fresh.financeSessions);
     setPotmAwards(fresh.potmAwards);
     setSeasonCutoffDate(fresh.seasonCutoffDate);
+    setAvailabilityRounds(fresh.availabilityRounds);
     setIsResetModalOpen(false);
     showToast('داتاکان و وێنەی هەموو یاریزانەکان بە سەرکەوتوویی گەڕێنرانەوە بۆ دۆخی بنەڕەتی خولەکە');
   };
@@ -1365,6 +1488,19 @@ export default function App() {
                 }}
               />
             </Suspense>
+        ) : activeTab === 'availability' ? (
+          <Suspense fallback={<p className="p-4 text-sm text-slate-500" role="status">Loading weekly match availability…</p>}>
+            <WeeklyMatchAvailability
+              isAdmin={isAdmin}
+              players={seasonRankedPlayers}
+              rawPlayers={players}
+              matchHistory={seasonMatches}
+              rounds={availabilityRounds}
+              sharedRoundId={sharedAvailabilityRoundId}
+              onRoundsChange={handleAvailabilityRoundsChange}
+              onApplySquad={handleApplyAvailabilitySquad}
+            />
+          </Suspense>
         ) : (
           <>
             <section

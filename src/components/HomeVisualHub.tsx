@@ -22,7 +22,8 @@ import {
   Camera,
   Eye,
   Maximize2,
-  Calendar
+  Calendar,
+  CalendarClock,
 } from 'lucide-react';
 import { ComputedPlayerStats, ThemeConfig } from '../types';
 import { BallonDorTrophy } from './Trophies';
@@ -34,8 +35,8 @@ interface HomeVisualHubProps {
   players: ComputedPlayerStats[];
   mvpPlayer?: ComputedPlayerStats;
   themeConfig: ThemeConfig;
-  activeTab: 'standings' | 'lineup' | 'finance';
-  setActiveTab: (tab: 'standings' | 'lineup' | 'finance') => void;
+  activeTab: 'standings' | 'lineup' | 'finance' | 'availability';
+  setActiveTab: (tab: 'standings' | 'lineup' | 'finance' | 'availability') => void;
   onOpenQuickRating: () => void;
   onOpenMatchRecorder: () => void;
   onOpenLiveEditor: () => void;
@@ -216,8 +217,8 @@ const HomeVisualHubComponent: React.FC<HomeVisualHubProps> = ({
 
       </div>
 
-      {/* 2. Interactive Feature Navigation Grid (4 Modern Sports Cards) */}
-      <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3.5 ${isAdmin ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
+      {/* 2. Interactive Feature Navigation Grid */}
+      <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3.5 ${isAdmin ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}>
         
         {/* Card 1: 6v6 Lineup Studio */}
         <div
@@ -321,6 +322,36 @@ const HomeVisualHubComponent: React.FC<HomeVisualHubProps> = ({
           <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs font-bold text-purple-600">
             <span>بینینی سندوقی دارایی</span>
             <ChevronLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
+          </div>
+        </div>
+
+        <div
+          onClick={() => setActiveTab('availability')}
+          className={`group relative overflow-hidden rounded-2xl border-2 p-4 cursor-pointer transition-all duration-300 hover:shadow-lg ${
+            activeTab === 'availability'
+              ? 'bg-gradient-to-br from-amber-900/90 via-slate-900 to-amber-950 text-white border-amber-500 shadow-amber-900/20'
+              : 'bg-white hover:border-amber-500 border-slate-200 text-slate-900 hover:shadow-md'
+          }`}
+        >
+          <div className="mb-3 flex items-center justify-between">
+            <div className={`flex h-11 w-11 items-center justify-center rounded-2xl text-xl shadow-md transition-transform group-hover:scale-110 ${
+              activeTab === 'availability' ? 'bg-amber-400 text-slate-950' : 'border border-amber-200 bg-amber-50 text-amber-700'
+            }`}>
+              <CalendarClock className="h-5 w-5" />
+            </div>
+            <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${
+              activeTab === 'availability' ? 'border border-amber-400/40 bg-amber-500/20 text-amber-200' : 'bg-amber-100 text-amber-800'
+            }`}>
+              بەشداری هەفتانە
+            </span>
+          </div>
+          <h3 className="mb-1 text-sm font-black group-hover:text-amber-600">تۆمارکردن و سکواڵ</h3>
+          <p className="mb-3 line-clamp-2 text-xs leading-relaxed text-slate-500">
+            وەڵامی یاریزانان کۆبکەرەوە و سکواڵی هاوسەنگ بۆ یاریی هەفتەکە ڕێک بخە.
+          </p>
+          <div className="flex items-center justify-between border-t border-slate-100 pt-2 text-xs font-bold text-amber-700">
+            <span>کردنەوەی تۆمارکردن</span>
+            <ChevronLeft className="h-4 w-4 transition-transform group-hover:-translate-x-1" />
           </div>
         </div>
 

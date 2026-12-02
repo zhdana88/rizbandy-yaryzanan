@@ -35,8 +35,8 @@ interface NavbarProps {
   setSearchQuery: (val: string) => void;
   viewMode: 'table' | 'cards';
   setViewMode: (val: 'table' | 'cards') => void;
-  activeTab: 'standings' | 'lineup' | 'finance';
-  setActiveTab: (val: 'standings' | 'lineup' | 'finance') => void;
+  activeTab: 'standings' | 'lineup' | 'finance' | 'availability';
+  setActiveTab: (val: 'standings' | 'lineup' | 'finance' | 'availability') => void;
   config: RankingConfig;
   setConfig: React.Dispatch<React.SetStateAction<RankingConfig>>;
   themeConfig: ThemeConfig;
@@ -178,7 +178,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Controls: Search, View Mode, Actions & Admin Switch */}
           <div className="min-w-0 flex flex-wrap items-center gap-2 sm:gap-2.5">
             
-            {/* Primary Nav Switcher (Standings vs 6v6 Lineup vs Weekly Finance) */}
+            {/* Primary navigation for standings, lineup, availability, and finance */}
             <div className="w-full sm:w-auto bg-slate-100/90 p-1 rounded-2xl border border-slate-200/80 flex flex-wrap items-center gap-1 shadow-2xs">
               <button
                 onClick={() => setActiveTab('standings')}
@@ -204,6 +204,17 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <span>پێکهاتەی ٦v٦</span>
               </button>
 
+              <button
+                onClick={() => setActiveTab('availability')}
+                className={`min-w-0 flex-1 sm:flex-none justify-center px-2 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-black transition-all flex items-center gap-1.5 ${
+                  activeTab === 'availability'
+                    ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                }`}
+              >
+                <Calendar className="w-3.5 h-3.5" />
+                <span>بەشداری یاری</span>
+              </button>
               <button
                 onClick={() => setActiveTab('finance')}
                 className={`min-w-0 flex-1 sm:flex-none justify-center px-2 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-black transition-all flex items-center gap-1.5 ${
