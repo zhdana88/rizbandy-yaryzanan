@@ -22,7 +22,8 @@ import {
   Image as ImageIcon,
   BarChart3,
   Palette,
-  Crown
+  Crown,
+  ArrowRight,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -191,6 +192,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<'standings' | 'lineup' | 'finance' | 'availability'>(
     () => new URLSearchParams(window.location.search).has('availability') ? 'availability' : 'standings',
   );
+  const isGuestAvailabilityView = authReady && activeTab === 'availability' && !isAdmin;
   const sharedAvailabilityRoundId = new URLSearchParams(window.location.search).get('availability') || undefined;
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedPosition, setSelectedPosition] = useState<PlayerPosition>('all');
@@ -1448,37 +1450,57 @@ export default function App() {
         className="hidden"
       />
 
-      {/* Top Navbar */}
-      <Navbar
-        isAdmin={isAdmin}
-        onAdminAction={handleAdminAction}
-        authBusy={authBusy || !authReady}
-        searchQuery={searchQuery}
-        setSearchQuery={setSearchQuery}
-        viewMode={viewMode}
-        setViewMode={setViewMode}
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
-        config={config}
-        setConfig={updateConfig}
-        themeConfig={themeConfig}
-        onOpenAddPlayer={openAddPlayer}
-        onOpenQuickRating={openQuickRating}
-        onManualSaveAll={handleManualSaveAll}
-        onOpenMatchRecorder={openMatchRecorder}
-        onOpenConfigModal={openConfigModal}
-        onOpenLiveEditor={openLiveEditor}
-        onOpenImageExport={openImageExport}
-        onOpenLookerStudio={openLookerStudio}
-        onOpenThemeCustomizer={openThemeCustomizer}
-        onExportExcel={handleExportExcel}
-        onImportExcel={handleImportExcel}
-        onResetToDefault={handleResetToDefault}
-        onResetSeasonStats={handleOpenSeasonStatsReset}
-        totalPlayersCount={players.length}
-        isLiveEditorOpen={isLiveEditorOpen}
-        onOpenStoryModal={isAdmin ? openStoryModal : undefined}
-      />
+      {isGuestAvailabilityView ? (
+        <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 shadow-sm backdrop-blur-md">
+          <div className="mx-auto flex w-full max-w-3xl items-center gap-3 px-3 py-3 sm:px-6">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('standings');
+                const url = new URL(window.location.href);
+                url.searchParams.delete('availability');
+                window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+              }}
+              className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-black text-slate-700 hover:bg-slate-100"
+            >
+              <ArrowRight className="h-4 w-4" />
+              گەڕانەوە
+            </button>
+            <h1 className="min-w-0 flex-1 text-right text-base font-black text-slate-900">بەشداری یاری</h1>
+          </div>
+        </header>
+      ) : (
+        <Navbar
+          isAdmin={isAdmin}
+          onAdminAction={handleAdminAction}
+          authBusy={authBusy || !authReady}
+          searchQuery={searchQuery}
+          setSearchQuery={setSearchQuery}
+          viewMode={viewMode}
+          setViewMode={setViewMode}
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          config={config}
+          setConfig={updateConfig}
+          themeConfig={themeConfig}
+          onOpenAddPlayer={openAddPlayer}
+          onOpenQuickRating={openQuickRating}
+          onManualSaveAll={handleManualSaveAll}
+          onOpenMatchRecorder={openMatchRecorder}
+          onOpenConfigModal={openConfigModal}
+          onOpenLiveEditor={openLiveEditor}
+          onOpenImageExport={openImageExport}
+          onOpenLookerStudio={openLookerStudio}
+          onOpenThemeCustomizer={openThemeCustomizer}
+          onExportExcel={handleExportExcel}
+          onImportExcel={handleImportExcel}
+          onResetToDefault={handleResetToDefault}
+          onResetSeasonStats={handleOpenSeasonStatsReset}
+          totalPlayersCount={players.length}
+          isLiveEditorOpen={isLiveEditorOpen}
+          onOpenStoryModal={isAdmin ? openStoryModal : undefined}
+        />
+      )}
 
       {(getSupabaseSetupError() || cloudError || cloudMissing || cloudLoading || authMessage || cloudStatus === 'saving' || !isOnline || (!realtimeConnected && !cloudLoading && !cloudError && Boolean(supabase))) && (
         <div className="mx-auto mt-3 w-full max-w-7xl px-4 sm:px-6 lg:px-8" aria-live="polite">
@@ -1521,33 +1543,37 @@ export default function App() {
 
       {/* Main Container */}
       <main
-        className="touch-pan-x-y flex-1 min-w-0 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6"
+        className={`touch-pan-x-y flex-1 min-w-0 w-full mx-auto px-3 sm:px-6 ${
+          isGuestAvailabilityView
+            ? 'max-w-3xl py-2 sm:py-3'
+            : 'max-w-7xl lg:px-8 py-4 sm:py-6'
+        }`}
         inert={cloudLoading}
       >
-        
-        {/* Visual Sports Feature Hub (Always visible or in standings) */}
-        <HomeVisualHub
-          isAdmin={isAdmin}
-          players={rankedPlayers}
-          mvpPlayer={mvpPlayers[0]}
-          themeConfig={themeConfig}
-          activeTab={activeTab}
-          setActiveTab={setActiveTab}
-          onOpenQuickRating={openQuickRating}
-          onOpenMatchRecorder={openMatchRecorder}
-          onOpenLiveEditor={openLiveEditor}
-          onOpenImageExport={openImageExport}
-          onOpenConfigModal={openConfigModal}
-          onOpenThemeCustomizer={openThemeCustomizer}
-          onManualSaveAll={handleManualSaveAll}
-          onExportBackupJSON={handleExportBackupJSON}
-          onImportBackupJSON={openBackupImport}
-          onOpenStoryModal={isAdmin ? openStoryModal : undefined}
-          onUpdateLogo={updateLogo}
-          onAddStory={addStory}
-          onRemoveStory={removeStory}
-          onUpdateStorySize={updateStorySize}
-        />
+        {!isGuestAvailabilityView && (
+          <HomeVisualHub
+            isAdmin={isAdmin}
+            players={rankedPlayers}
+            mvpPlayer={mvpPlayers[0]}
+            themeConfig={themeConfig}
+            activeTab={activeTab}
+            setActiveTab={setActiveTab}
+            onOpenQuickRating={openQuickRating}
+            onOpenMatchRecorder={openMatchRecorder}
+            onOpenLiveEditor={openLiveEditor}
+            onOpenImageExport={openImageExport}
+            onOpenConfigModal={openConfigModal}
+            onOpenThemeCustomizer={openThemeCustomizer}
+            onManualSaveAll={handleManualSaveAll}
+            onExportBackupJSON={handleExportBackupJSON}
+            onImportBackupJSON={openBackupImport}
+            onOpenStoryModal={isAdmin ? openStoryModal : undefined}
+            onUpdateLogo={updateLogo}
+            onAddStory={addStory}
+            onRemoveStory={removeStory}
+            onUpdateStorySize={updateStorySize}
+          />
+        )}
 
         {activeTab === 'finance' ? (
             <Suspense fallback={<p className="p-4 text-sm text-slate-500" role="status">Loading finance dashboard…</p>}>
@@ -1610,6 +1636,7 @@ export default function App() {
           <Suspense fallback={<p className="p-4 text-sm text-slate-500" role="status">Loading weekly match availability…</p>}>
             <WeeklyMatchAvailability
               isAdmin={isAdmin}
+              autoFocusGuest={isGuestAvailabilityView}
               players={seasonRankedPlayers}
               rawPlayers={players}
               matchHistory={seasonMatches}

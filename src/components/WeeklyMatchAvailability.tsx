@@ -40,6 +40,7 @@ import {formatLiveKurdishFullDate} from '../utils/dateHelper';
 
 interface WeeklyMatchAvailabilityProps {
   isAdmin: boolean;
+  autoFocusGuest: boolean;
   players: ComputedPlayerStats[];
   rawPlayers: Player[];
   matchHistory: MatchRecord[];
@@ -135,6 +136,7 @@ function saveDevicePlayerLock(roundId: string, playerId: string): boolean {
 
 export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = ({
   isAdmin,
+  autoFocusGuest,
   players,
   rawPlayers,
   matchHistory,
@@ -184,6 +186,8 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
   const [editedTargetSize, setEditedTargetSize] = useState(14);
   const [editedMatchTime, setEditedMatchTime] = useState('');
   const [editedClosingTime, setEditedClosingTime] = useState('');
+  const availabilitySectionRef = useRef<HTMLElement | null>(null);
+  const votingFormRef = useRef<HTMLElement | null>(null);
   const finalListRef = useRef<HTMLDivElement | null>(null);
   const initializedSelection = useRef(new Set<string>());
   const localOnlySignupKeys = useRef(new Set<string>());
@@ -371,6 +375,18 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
   const activeStatus = selectedRound
     ? getEffectiveAvailabilityStatus(selectedRound, now)
     : 'closed';
+  useEffect(() => {
+    if (!autoFocusGuest || isAdmin || !selectedRound) return;
+    const target = activeStatus === 'open'
+      ? votingFormRef.current
+      : availabilitySectionRef.current;
+    if (!target) return;
+    const frameId = window.requestAnimationFrame(() => {
+      target.scrollIntoView({behavior: 'smooth', block: 'start'});
+      target.focus({preventScroll: true});
+    });
+    return () => window.cancelAnimationFrame(frameId);
+  }, [activeStatus, autoFocusGuest, isAdmin, selectedRound?.id]);
   const countdownMs = selectedRound ? Date.parse(selectedRound.deadline) - now : 0;
   const comingSignups = signups.filter((entry) => entry.response === 'coming');
   const maybeCount = signups.filter((entry) => entry.response === 'maybe').length;
@@ -717,7 +733,13 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
   };
 
   return (
-    <section dir="rtl" className="my-5 space-y-4" aria-label="Weekly match availability">
+    <section
+      ref={availabilitySectionRef}
+      dir="rtl"
+      tabIndex={-1}
+      className="my-5 space-y-4 outline-none"
+      aria-label="Weekly match availability"
+    >
       <header className="rounded-3xl border border-emerald-200 bg-gradient-to-l from-emerald-950 via-slate-900 to-slate-950 p-4 text-white shadow-lg sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -941,7 +963,11 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
       ) : (
         <>
           {activeStatus === 'open' ? (
-            <section className="overflow-hidden rounded-3xl border border-emerald-200 bg-white shadow-sm">
+            <section
+              ref={votingFormRef}
+              tabIndex={-1}
+              className="scroll-mt-20 overflow-hidden rounded-3xl border border-emerald-200 bg-white shadow-sm outline-none"
+            >
               <div className="flex items-start gap-3 border-b border-emerald-100 bg-gradient-to-l from-emerald-50 to-white p-4 sm:p-5">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-emerald-700 text-sm font-black text-white shadow-sm">١</span>
                 <div className="min-w-0 flex-1">
