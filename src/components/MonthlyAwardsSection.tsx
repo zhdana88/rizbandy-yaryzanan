@@ -233,8 +233,13 @@ export const MonthlyAwardsSection: React.FC<MonthlyAwardsSectionProps> = ({
       }
 
       failureStage = 'validation';
+      const imageDataUrl = canvas.toDataURL('image/png', 1.0);
+      if (!imageDataUrl.startsWith('data:image/png;base64,')) {
+        throw new Error('POTM_PNG_INVALID');
+      }
+
       const result = await exportCanvasImageMobile({
-        canvasOrDataUrl: canvas,
+        canvasOrDataUrl: imageDataUrl,
         fileName,
         title: `Monthly Awards / POTM - ${formatPotmMonthLabel(selectedMonthKey)}`,
         text: 'وێنەی خەڵاتی باشترین یاریزانی مانگانە',
