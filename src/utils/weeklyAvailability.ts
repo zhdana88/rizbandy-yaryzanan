@@ -1,5 +1,6 @@
 import type {
   WeeklyAvailabilityDeviceLock,
+  WeeklyAvailabilityBlockedPlayer,
   WeeklyAvailabilityResponse,
   WeeklyAvailabilityRound,
   WeeklyAvailabilitySignup,
@@ -30,6 +31,29 @@ function isValidTimestamp(value: unknown): value is string {
   return typeof value === 'string'
     && Number.isFinite(Date.parse(value))
     && /^\d{4}-\d{2}-\d{2}T/u.test(value);
+}
+
+function sanitizeBlockedPlayers(value: unknown): WeeklyAvailabilityBlockedPlayer[] {
+  if (!Array.isArray(value)) return [];
+  const seenPlayerIds = new Set<string>();
+  return value.flatMap((entry): WeeklyAvailabilityBlockedPlayer[] => {
+    if (!isRecord(entry)
+      || !isSafeId(entry.playerId)
+      || seenPlayerIds.has(entry.playerId)
+      || !isValidTimestamp(entry.blockedAt)
+      || (entry.reason !== undefined
+        && (typeof entry.reason !== 'string' || entry.reason.length > 300))) {
+      return [];
+    }
+    seenPlayerIds.add(entry.playerId);
+    return [{
+      playerId: entry.playerId,
+      blockedAt: entry.blockedAt,
+      ...(typeof entry.reason === 'string' && entry.reason.trim()
+        ? {reason: entry.reason.trim()}
+        : {}),
+    }];
+  });
 }
 
 export function sanitizeWeeklyAvailabilityRounds(value: unknown): WeeklyAvailabilityRound[] {
@@ -83,6 +107,9 @@ export function sanitizeWeeklyAvailabilityRounds(value: unknown): WeeklyAvailabi
       selectedPlayerIds: [...entry.selectedPlayerIds],
       createdAt: entry.createdAt,
       updatedAt: entry.updatedAt,
+      ...(Array.isArray(entry.blockedPlayers)
+        ? {blockedPlayers: sanitizeBlockedPlayers(entry.blockedPlayers)}
+        : {}),
       ...(typeof entry.squadAppliedAt === 'string' ? {squadAppliedAt: entry.squadAppliedAt} : {}),
     }];
   });

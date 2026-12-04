@@ -283,6 +283,15 @@ function isAvailabilityRoundOpen(state: JsonRecord, roundId: string): boolean {
   return true;
 }
 
+function isAvailabilityPlayerBlocked(state: JsonRecord, roundId: string, playerId: string): boolean {
+  if (!Array.isArray(state.availabilityRounds)) return false;
+  const round = state.availabilityRounds.find((entry) => isRecord(entry) && entry.id === roundId);
+  if (!isRecord(round) || !Array.isArray(round.blockedPlayers)) return false;
+  return round.blockedPlayers.some((entry) => (
+    isRecord(entry) && entry.playerId === playerId
+  ));
+}
+
 function isPlayerInSharedState(state: JsonRecord, playerId: string): boolean {
   return Array.isArray(state.players) &&
     state.players.some((player) => isRecord(player) && player.id === playerId);
@@ -339,6 +348,9 @@ async function updateFallbackAvailability(
       }
     } else {
       isAvailabilityRoundOpen(state, input.roundId);
+      if (isAvailabilityPlayerBlocked(state, input.roundId, input.playerId)) {
+        throw new HandlerError(409, 'blocked_player');
+      }
     }
     if (!isPlayerInSharedState(state, input.playerId)) {
       throw new HandlerError(400, 'unknown_player');

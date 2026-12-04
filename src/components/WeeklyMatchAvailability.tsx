@@ -1,6 +1,7 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   CalendarClock,
+  Ban,
   Check,
   CheckCircle2,
   Clipboard,
@@ -17,6 +18,7 @@ import type {
   MatchRecord,
   Player,
   WeeklyAvailabilityResponse,
+  WeeklyAvailabilityBlockedPlayer,
   WeeklyAvailabilityRound,
   WeeklyAvailabilitySignup,
 } from '../types';
@@ -60,6 +62,7 @@ const RESPONSE_STYLES: Record<WeeklyAvailabilityResponse, string> = {
   coming: 'border-emerald-400 bg-emerald-50 text-emerald-900',
   not_coming: 'border-rose-300 bg-rose-50 text-rose-900',
 };
+const EMPTY_BLOCKED_PLAYERS: WeeklyAvailabilityBlockedPlayer[] = [];
 
 const REQUIRED_ROLES: Record<string, number> = {
   goalkeeper: 2,
@@ -180,6 +183,10 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
   const [isCopying, setIsCopying] = useState(false);
   const [isPlayerPickerOpen, setIsPlayerPickerOpen] = useState(false);
   const [playerSearch, setPlayerSearch] = useState('');
+  const [blockPlayerSearch, setBlockPlayerSearch] = useState('');
+  const [selectedBlockPlayerId, setSelectedBlockPlayerId] = useState('');
+  const [blockReason, setBlockReason] = useState('');
+  const [isBlockPickerOpen, setIsBlockPickerOpen] = useState(false);
   const [announcementStatus, setAnnouncementStatus] = useState('');
   const [newVotingWindowMode, setNewVotingWindowMode] = useState<'duration' | 'clock'>('duration');
   const [newVotingDurationHours, setNewVotingDurationHours] = useState(6);
@@ -202,6 +209,21 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
   const playerMap = useMemo(() => new Map(players.map((player) => [player.id, player])), [players]);
   const rawPlayerMap = useMemo(() => new Map(rawPlayers.map((player) => [player.id, player])), [rawPlayers]);
   const signupByPlayer = useMemo(() => new Map(signups.map((signup) => [signup.playerId, signup])), [signups]);
+  const blockedPlayerRecords = selectedRound?.blockedPlayers ?? EMPTY_BLOCKED_PLAYERS;
+  const blockedPlayerIds = useMemo(
+    () => new Set(blockedPlayerRecords.map((blocked) => blocked.playerId)),
+    [blockedPlayerRecords],
+  );
+  const blockedPlayerById = useMemo(
+    () => new Map(blockedPlayerRecords.map((blocked) => [blocked.playerId, blocked])),
+    [blockedPlayerRecords],
+  );
+  const selectedBlockPlayer = selectedBlockPlayerId
+    ? rawPlayerMap.get(selectedBlockPlayerId)
+    : undefined;
+  const filteredBlockPlayers = rawPlayers.filter((player) => (
+    player.name.toLocaleLowerCase().includes(blockPlayerSearch.trim().toLocaleLowerCase())
+  ));
   const roundSettingsChanged = Boolean(selectedRound && (
     editedTargetSize !== selectedRound.targetSquadSize
     || editedVotingDurationHours !== (selectedRound.votingDurationHours ?? 6)
@@ -351,13 +373,13 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
   useEffect(() => {
     if (!isAdmin || !selectedRound || loadedRoundId !== selectedRound.id) return;
     const comingIds = new Set(signups
-      .filter((entry) => entry.response === 'coming')
+      .filter((entry) => entry.response === 'coming' && !blockedPlayerIds.has(entry.playerId))
       .map((entry) => entry.playerId));
     const validSelection = selectedRound.selectedPlayerIds.filter((playerId) => comingIds.has(playerId));
     if (validSelection.length !== selectedRound.selectedPlayerIds.length) {
       updateRound(selectedRound.id, {selectedPlayerIds: validSelection});
     }
-  }, [isAdmin, loadedRoundId, selectedRound?.id, selectedRound?.selectedPlayerIds, signups]);
+  }, [blockedPlayerIds, isAdmin, loadedRoundId, selectedRound?.id, selectedRound?.selectedPlayerIds, signups]);
 
   useEffect(() => {
     if (!isAdmin || !selectedRound || selectedRound.status !== 'open'
@@ -371,7 +393,7 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
     initializedSelection.current.add(selectedRound.id);
     if (selectedRound.selectedPlayerIds.length > 0) return;
     const eligible = signups
-      .filter((entry) => entry.response === 'coming')
+      .filter((entry) => entry.response === 'coming' && !blockedPlayerIds.has(entry.playerId))
       .map((entry) => playerMap.get(entry.playerId))
       .filter((player): player is ComputedPlayerStats => Boolean(player && player.status !== 'injured'))
       .sort((a, b) => b.fairScore - a.fairScore || a.rank - b.rank)
@@ -380,7 +402,7 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
     if (eligible.length > 0 && isAdmin) {
       updateRound(selectedRound.id, {selectedPlayerIds: eligible});
     }
-  }, [isAdmin, loadedRoundId, playerMap, selectedRound?.id, signups]);
+  }, [blockedPlayerIds, isAdmin, loadedRoundId, playerMap, selectedRound?.id, signups]);
 
   const activeStatus = selectedRound
     ? getEffectiveAvailabilityStatus(selectedRound, now)
@@ -398,9 +420,14 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
     return () => window.cancelAnimationFrame(frameId);
   }, [activeStatus, autoFocusGuest, isAdmin, selectedRound?.id]);
   const countdownMs = selectedRound ? Date.parse(selectedRound.deadline) - now : 0;
-  const comingSignups = signups.filter((entry) => entry.response === 'coming');
-  const notComingCount = signups.filter((entry) => entry.response === 'not_coming').length;
-  const selectedIds = selectedRound?.selectedPlayerIds ?? [];
+  const comingSignups = signups.filter((entry) => (
+    entry.response === 'coming' && !blockedPlayerIds.has(entry.playerId)
+  ));
+  const notComingCount = signups.filter((entry) => (
+    entry.response === 'not_coming' && !blockedPlayerIds.has(entry.playerId)
+  )).length;
+  const selectedIds = (selectedRound?.selectedPlayerIds ?? [])
+    .filter((playerId) => !blockedPlayerIds.has(playerId));
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const selectedComing = comingSignups.filter((entry) => selectedSet.has(entry.playerId));
   const reserveComing = comingSignups.filter((entry) => !selectedSet.has(entry.playerId));
@@ -409,6 +436,7 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
   const selectedPlayer = selectedPlayerId ? rawPlayerMap.get(selectedPlayerId) : undefined;
   const isLockedToAnotherPlayer = Boolean(currentDevicePlayer && currentDevicePlayer !== selectedPlayerId);
   const isAlreadySignedUp = Boolean(selectedPlayerId && signupByPlayer.has(selectedPlayerId));
+  const isSelectedPlayerBlocked = Boolean(selectedPlayerId && blockedPlayerIds.has(selectedPlayerId));
   const filteredPlayerOptions = rawPlayers.filter((player) => (
     player.name.toLocaleLowerCase().includes(playerSearch.trim().toLocaleLowerCase())
   ));
@@ -421,6 +449,7 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
         ...round,
         ...changes,
         ...('selectedPlayerIds' in changes || 'targetSquadSize' in changes
+          || 'blockedPlayers' in changes
           ? {squadAppliedAt: undefined}
           : {}),
         updatedAt,
@@ -478,6 +507,39 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
       selectedPlayerIds: selectedRound.selectedPlayerIds.slice(0, editedTargetSize),
     });
     setAnnouncementStatus('گۆڕانکارییەکان پاشەکەوت کران.');
+  }
+
+  function blockSelectedPlayer(): void {
+    if (!isAdmin || !selectedRound || !selectedBlockPlayerId) return;
+    if (blockedPlayerIds.has(selectedBlockPlayerId)) {
+      setAnnouncementStatus('ئەم یاریزانە پێشتر بلۆک کراوە.');
+      return;
+    }
+    const reason = blockReason.trim();
+    const blockedPlayer: WeeklyAvailabilityBlockedPlayer = {
+      playerId: selectedBlockPlayerId,
+      blockedAt: new Date().toISOString(),
+      ...(reason ? {reason} : {}),
+    };
+    updateRound(selectedRound.id, {
+      blockedPlayers: [...blockedPlayerRecords, blockedPlayer],
+      selectedPlayerIds: selectedRound.selectedPlayerIds.filter(
+        (playerId) => playerId !== selectedBlockPlayerId,
+      ),
+    });
+    setSelectedBlockPlayerId('');
+    setBlockPlayerSearch('');
+    setBlockReason('');
+    setIsBlockPickerOpen(false);
+    setAnnouncementStatus('یاریزانەکە بلۆک کرا و لە لیستی هاتووان و پێکهاتە لابرا.');
+  }
+
+  function unblockPlayer(playerId: string): void {
+    if (!isAdmin || !selectedRound || !blockedPlayerIds.has(playerId)) return;
+    updateRound(selectedRound.id, {
+      blockedPlayers: blockedPlayerRecords.filter((blocked) => blocked.playerId !== playerId),
+    });
+    setAnnouncementStatus('بلۆکی یاریزانەکە لابرا.');
   }
 
   function handleCreateRound(event: React.FormEvent): void {
@@ -560,6 +622,10 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
 
   async function handleSubmitResponse(): Promise<void> {
     if (!selectedRound || !selectedPlayerId || activeStatus !== 'open' || isSubmitting) return;
+    if (blockedPlayerIds.has(selectedPlayerId)) {
+      setAnnouncementStatus('ئەم یاریزانە لەلایەن بەڕێوەبەرەوە بلۆک کراوە و ناتوانێت وەڵام بداتەوە.');
+      return;
+    }
     if (isLockedToAnotherPlayer) {
       setAnnouncementStatus('ئەم ئامێرە تەنها بۆ یەک یاریزان دەتوانێت بەکاربهێنرێت.');
       return;
@@ -1022,6 +1088,120 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
         </div>
       )}
 
+      {isAdmin && selectedRound && (
+        <section className="rounded-2xl border border-rose-200 bg-white p-4 shadow-sm">
+          <div className="flex items-start gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-800">
+              <Ban className="h-4 w-4" />
+            </span>
+            <div>
+              <h3 className="text-sm font-black text-slate-900">بلۆککردنی یاریزان</h3>
+              <p className="mt-1 text-[10px] leading-5 text-slate-500">
+                یاریزانی بلۆککراو ناتوانێت وەڵام بداتەوە و لە لیستی هاتووان، چاوەڕوان و پێکهاتەدا نیشان نادرێت.
+              </p>
+            </div>
+          </div>
+          <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+            <div className="relative">
+              <label htmlFor="availability-block-player" className="mb-1 block text-[10px] font-bold text-slate-600">
+                یاریزان هەڵبژێرە
+              </label>
+              <input
+                id="availability-block-player"
+                type="search"
+                autoComplete="off"
+                value={isBlockPickerOpen ? blockPlayerSearch : selectedBlockPlayer?.name ?? ''}
+                onFocus={() => {
+                  setBlockPlayerSearch('');
+                  setIsBlockPickerOpen(true);
+                }}
+                onChange={(event) => {
+                  setSelectedBlockPlayerId('');
+                  setBlockPlayerSearch(event.target.value);
+                  setIsBlockPickerOpen(true);
+                }}
+                placeholder="بە ناو بگەڕێ..."
+                className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs text-slate-900 focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-100"
+              />
+              {isBlockPickerOpen && (
+                <div className="absolute inset-x-0 top-full z-30 mt-1 max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xl">
+                  {filteredBlockPlayers.length > 0 ? filteredBlockPlayers.map((player) => {
+                    const alreadyBlocked = blockedPlayerIds.has(player.id);
+                    return (
+                      <button
+                        key={player.id}
+                        type="button"
+                        disabled={alreadyBlocked}
+                        onClick={() => {
+                          setSelectedBlockPlayerId(player.id);
+                          setBlockPlayerSearch(player.name);
+                          setIsBlockPickerOpen(false);
+                        }}
+                        className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-right hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <PlayerAvatar name={player.name} src={player.avatar} size={32} className="h-8 w-8 shrink-0 rounded-full bg-slate-200 text-[10px] font-black text-slate-700" />
+                        <span className="min-w-0 flex-1 truncate text-xs font-black text-slate-800">{player.name}</span>
+                        {alreadyBlocked && <span className="text-[9px] font-black text-rose-700">بلۆک کراوە</span>}
+                      </button>
+                    );
+                  }) : (
+                    <p className="p-3 text-center text-[10px] font-bold text-slate-500">یاریزانێک بەو ناوە نەدۆزرایەوە.</p>
+                  )}
+                </div>
+              )}
+            </div>
+            <label className="text-[10px] font-bold text-slate-600">
+              هۆکاری بلۆککردن (ئارەزوومەندانە)
+              <input
+                type="text"
+                maxLength={300}
+                value={blockReason}
+                onChange={(event) => setBlockReason(event.target.value)}
+                placeholder="هۆکارێکی کورت بنووسە..."
+                className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs text-slate-900 focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-100"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={blockSelectedPlayer}
+              disabled={!selectedBlockPlayerId}
+              className="min-h-11 self-end rounded-xl bg-rose-700 px-4 text-xs font-black text-white hover:bg-rose-800 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              بلۆککردن
+            </button>
+          </div>
+          <div className="mt-4 border-t border-slate-100 pt-3">
+            <h4 className="text-xs font-black text-slate-800">یاریزانە بلۆککراوەکان ({blockedPlayerRecords.length})</h4>
+            {blockedPlayerRecords.length > 0 ? (
+              <ul className="mt-2 space-y-2">
+                {blockedPlayerRecords.map((blocked) => {
+                  const player = rawPlayerMap.get(blocked.playerId);
+                  const name = player?.name ?? 'یاریزان';
+                  return (
+                    <li key={blocked.playerId} className="flex flex-wrap items-center gap-2 rounded-xl border border-rose-100 bg-rose-50/60 p-2">
+                      <PlayerAvatar name={name} src={player?.avatar} size={34} className="h-[34px] w-[34px] shrink-0 rounded-full bg-slate-200 text-[10px] font-black text-slate-700" />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-black text-slate-900">{name}</p>
+                        {blocked.reason && <p className="mt-0.5 truncate text-[10px] text-slate-600">{blocked.reason}</p>}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => unblockPlayer(blocked.playerId)}
+                        className="min-h-9 rounded-lg border border-emerald-300 bg-white px-3 text-[10px] font-black text-emerald-800 hover:bg-emerald-50"
+                      >
+                        لابردنی بلۆک
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="mt-2 rounded-xl bg-slate-50 p-3 text-[10px] font-bold text-slate-500">هیچ یاریزانێک بلۆک نەکراوە.</p>
+            )}
+          </div>
+        </section>
+      )}
+
       {!selectedRound ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm font-bold text-slate-600">
           {sortedRounds.length === 0
@@ -1087,13 +1267,14 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
                       >
                         {filteredPlayerOptions.length > 0 ? filteredPlayerOptions.map((player) => {
                           const lockedToOtherPlayer = Boolean(currentDevicePlayer && currentDevicePlayer !== player.id);
+                          const blocked = blockedPlayerIds.has(player.id);
                           return (
                             <button
                               key={player.id}
                               type="button"
                               role="option"
                               aria-selected={selectedPlayerId === player.id}
-                              disabled={lockedToOtherPlayer}
+                              disabled={lockedToOtherPlayer || blocked}
                               onClick={() => {
                                 setSelectedPlayerId(player.id);
                                 setPlayerSearch(player.name);
@@ -1108,6 +1289,7 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
                               <span className="text-[10px] font-bold text-slate-500">
                                 {AVAILABILITY_ROLE_LABELS[player.position || 'unknown']}
                               </span>
+                              {blocked && <span className="text-[9px] font-black text-rose-700">بلۆک کراوە</span>}
                             </button>
                           );
                         }) : (
@@ -1153,10 +1335,18 @@ export const WeeklyMatchAvailability: React.FC<WeeklyMatchAvailabilityProps> = (
                     ئەم ئامێرە بۆ {rawPlayerMap.get(currentDevicePlayer)?.name || 'یاریزانێک'} تۆمار کراوە؛ بۆ پاراستنی دادپەروەری ناوی یاریزان ناگۆڕدرێت.
                   </p>
                 )}
+                {isSelectedPlayerBlocked && (
+                  <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-[11px] font-black leading-5 text-rose-900">
+                    ئەم یاریزانە لەلایەن بەڕێوەبەرەوە بلۆک کراوە و ناتوانێت وەڵام بداتەوە.
+                    {blockedPlayerById.get(selectedPlayerId)?.reason
+                      ? ` هۆکار: ${blockedPlayerById.get(selectedPlayerId)?.reason}`
+                      : ''}
+                  </p>
+                )}
                 <button
                   type="button"
                   onClick={() => void handleSubmitResponse()}
-                  disabled={!selectedPlayerId || isSubmitting || isLockedToAnotherPlayer}
+                  disabled={!selectedPlayerId || isSubmitting || isLockedToAnotherPlayer || isSelectedPlayerBlocked}
                   className="min-h-12 w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-black text-white shadow-sm transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {isSubmitting ? 'تۆمار دەکرێت...' : isAlreadySignedUp ? 'نوێکردنەوەی وەڵام' : 'تۆمارکردنی وەڵام'}

@@ -84,7 +84,9 @@ availability, monitor both the hosting deployment and Supabase project status.
    [`supabase/migrations/20261125000000_secure_motm_ballots.sql`](./supabase/migrations/20261125000000_secure_motm_ballots.sql),
    [`supabase/migrations/20261126000000_motm_duel_and_device_ballots.sql`](./supabase/migrations/20261126000000_motm_duel_and_device_ballots.sql),
    [`supabase/migrations/20261127000000_allow_anonymous_device_motm_votes.sql`](./supabase/migrations/20261127000000_allow_anonymous_device_motm_votes.sql),
-   [`supabase/migrations/20261202000000_weekly_match_availability.sql`](./supabase/migrations/20261202000000_weekly_match_availability.sql).
+   [`supabase/migrations/20261202000000_weekly_match_availability.sql`](./supabase/migrations/20261202000000_weekly_match_availability.sql),
+   [`supabase/migrations/20261202010000_weekly_availability_binary_votes.sql`](./supabase/migrations/20261202010000_weekly_availability_binary_votes.sql),
+   [`supabase/migrations/20261204000000_weekly_availability_player_blocks.sql`](./supabase/migrations/20261204000000_weekly_availability_player_blocks.sql).
    The first creates a single shared state row table, an owner membership
    table, RLS policies, and enables Realtime. The later migrations explicitly
    revoke broad table grants and re-apply the allowlisted policies. The app
@@ -100,7 +102,9 @@ availability, monitor both the hosting deployment and Supabase project status.
    MOTM migration adds the two-candidate duel and persistent browser-token
    ballot constraint. The weekly availability migration adds public read-only
    response rows, private per-device/player locks, validated sign-up RPCs, and
-   Realtime updates without granting visitors write access to `app_state`.
+   Realtime updates without granting visitors write access to `app_state`. The
+   binary-vote migration converts legacy “maybe” responses, and the player-block
+   migration makes the submission RPC reject players blocked on their round.
 3. In **Authentication → Providers → Email**, enable password sign-in and
    disable public sign-ups. In **Authentication → Users**, ensure the
    `zhdana88@gmail.com` user exists and has a password configured. If the
@@ -196,8 +200,8 @@ when its optional signup-table migration is absent.
 
 The **بەشداری یاری** view focuses on one upcoming Tuesday round, normally
 scheduled for 10–11 PM local time. Admins set the voting duration (six hours by
-default); voting closes automatically at the earlier of the duration limit or
-kickoff. A Kurdish Messenger invitation includes a shareable
+default) or an exact closing time; voting closes automatically at the configured
+deadline and no later than 11 PM. A Kurdish Messenger invitation includes a shareable
 `?availability=<round-id>` link. Players can search the roster, see player
 photos, and choose only “من دێم” or “نایەم”. The attendee lists are numbered by
 the timestamp of each player's current response. Responses are
@@ -207,7 +211,8 @@ uniqueness, and broadcast through Supabase Realtime. Device tokens are stored
 in a private table; only player responses are publicly readable.
 
 Admins can correct a response, reopen/close a round, select a balanced squad,
-review recent participation/rest suggestions and position coverage, explicitly
+block or unblock players (with an optional reason), review recent
+participation/rest suggestions and position coverage, explicitly
 save the final player list, and copy its announcement. After a round closes,
 they can reset the list to create a fresh Tuesday round; previous rounds remain
 archived. The **بینینی لیستی
@@ -216,7 +221,9 @@ round's match/voting status. Applying an even list of 12–20 players creates th
 existing 6v6 lineup with its configured substitutes and saves it through the
 normal lineup/cloud state path. Round metadata and final lineups continue to
 sync through shared `app_state`, with Realtime updates and polling as a
-fallback. Guest pages remain interactive while shared state loads and show
+fallback. Blocked players are excluded from attendance, reserves, and final
+lineups; both the Supabase RPC and `/api/motm` fallback reject their vote
+submissions. Guest pages remain interactive while shared state loads and show
 cached or initial data immediately.
 
 The dedicated signup table/RPC is preferred when the weekly migrations are

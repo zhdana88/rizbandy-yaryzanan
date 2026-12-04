@@ -904,6 +904,11 @@ export default function App() {
 
   const handleApplyAvailabilitySquad = useCallback((round: WeeklyAvailabilityRound) => {
     if (!requireAdmin()) return;
+    const blockedPlayerIds = new Set((round.blockedPlayers ?? []).map((blocked) => blocked.playerId));
+    if (round.selectedPlayerIds.some((playerId) => blockedPlayerIds.has(playerId))) {
+      showToast('یاریزانی بلۆککراو ناتوانێت لە پێکهاتەی یاریی ٦v٦دا بێت.', 'error');
+      return;
+    }
     const targetSize = round.targetSquadSize;
     if (targetSize < 12 || targetSize > 20 || targetSize % 2 !== 0
       || round.selectedPlayerIds.length !== targetSize) {

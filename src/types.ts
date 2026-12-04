@@ -175,6 +175,12 @@ export interface LineupMatchState {
 export type WeeklyAvailabilityResponse = 'coming' | 'not_coming';
 export type WeeklyAvailabilityRoundStatus = 'open' | 'closed' | 'archived';
 
+export interface WeeklyAvailabilityBlockedPlayer {
+  playerId: string;
+  reason?: string;
+  blockedAt: string;
+}
+
 export interface WeeklyAvailabilityRound {
   id: string;
   matchDateTime: string;
@@ -184,6 +190,7 @@ export interface WeeklyAvailabilityRound {
   targetSquadSize: number;
   status: WeeklyAvailabilityRoundStatus;
   selectedPlayerIds: string[];
+  blockedPlayers?: WeeklyAvailabilityBlockedPlayer[];
   createdAt: string;
   updatedAt: string;
   squadAppliedAt?: string;

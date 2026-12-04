@@ -50,6 +50,7 @@ function getSubmitError(code: unknown): Error {
   const messages: Record<string, string> = {
     closed: 'ماوەی تۆمارکردن داخراوە یان کاتی بەسەرچووە.',
     expired: 'کاتی تۆمارکردن بەسەرچووە.',
+    blocked_player: 'ئەم یاریزانە لەلایەن بەڕێوەبەرەوە بلۆک کراوە و ناتوانێت وەڵام بداتەوە.',
     device_locked: 'ئەم مۆبایلە پێشتر بە ناوی یاریزانێکی تر تۆمار کراوە؛ پەیوەندی بە بەڕێوەبەرەوە بکە.',
     player_locked: 'ئەم یاریزانە لە ئامێرێکی تر تۆمار کراوە؛ بۆ چاککردنەوە پەیوەندی بە بەڕێوەبەرەوە بکە.',
     unknown_player: 'یاریزانی هەڵبژێردراو لە لیستی یاریزاناندا نەدۆزرایەوە.',
@@ -101,6 +102,7 @@ function isAvailabilityRejection(code: unknown): code is string {
   return typeof code === 'string' && [
     'closed',
     'expired',
+    'blocked_player',
     'device_locked',
     'player_locked',
     'unknown_player',
